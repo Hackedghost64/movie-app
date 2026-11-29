@@ -47,7 +47,7 @@ jobs:
 
       - name: Prepare APK Artifact
         run: |
-          cp app/build/outputs/apk/release/app-release.apk MBX-MovieApp-Release.apk
+          cp app/build/app/outputs/flutter-apk/app-release.apk MBX-MovieApp-Release.apk
           ls -lh MBX-MovieApp-Release.apk
 
       - name: Upload APK Artifact

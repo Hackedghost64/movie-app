@@ -1,8 +1,11 @@
 import 'dart:convert';
+import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mbx_app/services/moviebox_api.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  HttpOverrides.global = null;
   group('Decoy Video Detection & Cookie Bypass Tests', () {
     test('isDecoyUrl accurately identifies upstream decoy honeypots', () {
       expect(
@@ -112,6 +115,15 @@ void main() {
       expect(MovieBoxApi.isValidMediaUrl('https://sbcdn5.hakunaymatata.com/dash/123/index_web.mpd'), isTrue);
       expect(MovieBoxApi.isValidMediaUrl('https://sbcdn5.hakunaymatata.com/hls/123/local.m3u8'), isTrue);
       expect(MovieBoxApi.isValidMediaUrl('https://bcdn.hakunaymatata.com/resource/h265/36ad4a42962a6bd8ba4984b2ddc4f5bb.mp4'), isTrue);
+    });
+
+    test('Live getStreams resolves authentic streams bypassing decoy video', () async {
+      final streams = await MovieBoxApi.instance.getStreams('1354190728729084152');
+      expect(streams, isNotEmpty);
+      for (final s in streams) {
+        expect(MovieBoxApi.isDecoyUrl(s.url), isFalse);
+        expect(MovieBoxApi.isValidMediaUrl(s.url), isTrue);
+      }
     });
   });
 }

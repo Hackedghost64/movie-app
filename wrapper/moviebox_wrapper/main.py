@@ -270,6 +270,77 @@ def episodes(subject_id: str, season: int = 1, start: int = 1, end: int = 100):
         return _err(502, "UPSTREAM_AUTH_REJECTED", str(exc))
 
 
+def _resolve_season_episode(
+    season: Optional[int], episode: Optional[int],
+    se: Optional[int], ep: Optional[int]
+) -> tuple[int, int, bool]:
+    explicit_se = season if season is not None else se
+    explicit_ep = episode if episode is not None else ep
+    has_explicit = explicit_se is not None or explicit_ep is not None
+    s = explicit_se if explicit_se is not None else 0
+    e = explicit_ep if explicit_ep is not None else 0
+    return s, e, has_explicit
+
+
+def _fetch_fallback_streams(
+    subject_id: str, ep_def: Any, has_explicit: bool
+) -> list[Dict[str, Any]]:
+    streams: list[Dict[str, Any]] = []
+    if not has_explicit:
+        try:
+            res = _call(
+                "stream", f"stream:{subject_id}:1:1",
+                lambda: state["client"].request(ep_def, params={"subjectId": subject_id, "se": 1, "ep": 1})
+            )
+            streams = normalize_streams(res.get("data"))
+        except Exception as exc:
+            log.debug("fallback play_info 1/1 failed: %s", exc)
+
+    if not streams:
+        try:
+            get_ep = Endpoints(state["store"].data["endpoints"]).get("subject_get")
+            get_res = _call(
+                "detail", f"detail:{subject_id}",
+                lambda: state["client"].request(get_ep, params={"subjectId": subject_id})
+            )
+            streams = normalize_streams(get_res.get("data"))
+        except Exception as exc:
+            log.debug("fallback subject_get resourceDetectors failed: %s", exc)
+    return streams
+
+
+def _matches_resolution(st: Dict[str, Any], want: str) -> bool:
+    resolutions = {str(r) for r in st.get("resolutions") or []}
+    if want in resolutions:
+        return True
+    return str(st.get("max_resolution", "")).rstrip("pP") == want
+
+
+def _filter_streams_by_resolution(
+    streams: list[Dict[str, Any]], resolution: Optional[str]
+) -> list[Dict[str, Any]]:
+    if not resolution:
+        return streams
+    want = resolution.rstrip("pP")
+    exact = [st for st in streams if _matches_resolution(st, want)]
+    return exact if exact else streams
+
+
+def _format_stream_alternatives(streams: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
+    return [
+        {
+            "url": st.get("url"),
+            "kind": st.get("kind"),
+            "resolutions": st.get("resolutions"),
+            "max_resolution": st.get("max_resolution"),
+            "size_mb": st.get("size_mb"),
+            "cookie": st.get("cookie"),
+            "bypassed_decoy": st.get("bypassed_decoy", False),
+        }
+        for st in streams
+    ]
+
+
 @app.get("/titles/{subject_id}/stream")
 async def stream(request: Request, subject_id: str,
                  season: Optional[int] = None, episode: Optional[int] = None,
@@ -277,10 +348,7 @@ async def stream(request: Request, subject_id: str,
                  resolution: Optional[str] = None,
                  mode: Optional[str] = None, index: int = 0,
                  debug_raw: bool = False):
-    explicit_se = season if season is not None else se
-    explicit_ep = episode if episode is not None else ep
-    s = explicit_se if explicit_se is not None else 0
-    e = explicit_ep if explicit_ep is not None else 0
+    s, e, has_explicit = _resolve_season_episode(season, episode, se, ep)
     ep_def = Endpoints(state["store"].data["endpoints"]).get("play_info")
     params = {"subjectId": subject_id, "se": s, "ep": e}
     try:
@@ -292,46 +360,246 @@ async def stream(request: Request, subject_id: str,
     if debug_raw:
         return res
     streams = normalize_streams(res.get("data"))
-    # If explicit_se was not given and 0/0 yielded nothing, fallback to 1/1 (or vice versa)
-    if not streams and explicit_se is None and explicit_ep is None:
-        try:
-            res = _call("stream", f"stream:{subject_id}:1:1",
-                        lambda: state["client"].request(ep_def, params={"subjectId": subject_id, "se": 1, "ep": 1}), debug_raw)
-            streams = normalize_streams(res.get("data"))
-        except Exception as exc:
-            log.debug("fallback play_info 1/1 failed: %s", exc)
-    # Fallback to subject_get resourceDetectors if play_info returned no usable streams
     if not streams:
-        try:
-            get_ep = Endpoints(state["store"].data["endpoints"]).get("subject_get")
-            get_res = _call("detail", f"detail:{subject_id}",
-                            lambda: state["client"].request(get_ep, params={"subjectId": subject_id}), debug_raw)
-            streams = normalize_streams(get_res.get("data"))
-        except Exception as exc:
-            log.debug("fallback subject_get resourceDetectors failed: %s", exc)
-
+        streams = _fetch_fallback_streams(subject_id, ep_def, has_explicit)
     if not streams:
         return _err(404, "NO_STREAMS_FOUND",
                     "no URLs found in play-info payload; inspect with ?debug_raw=true")
-    if resolution:
-        want = resolution.rstrip("pP")
-        exact = [st for st in streams
-                 if want in {str(r) for r in st.get("resolutions") or []}
-                 or str(st.get("max_resolution", "")).rstrip("pP") == want]
-        if exact:
-            streams = exact
+
+    streams = _filter_streams_by_resolution(streams, resolution)
     chosen = streams[min(index, len(streams) - 1)]
     effective_mode = mode or settings().get("mode", "links")
     if effective_mode == "proxy":
         return await relay(chosen["url"], request, cookie=chosen.get("cookie"))
-    return {"ok": True, "selected": chosen,
-            "alternatives": [{"url": st.get("url"), "kind": st.get("kind"),
-                              "resolutions": st.get("resolutions"),
-                              "max_resolution": st.get("max_resolution"),
-                              "size_mb": st.get("size_mb"),
-                              "cookie": st.get("cookie"),
-                              "bypassed_decoy": st.get("bypassed_decoy", False)}
-                             for st in streams]}
+    return {
+        "ok": True,
+        "selected": chosen,
+        "alternatives": _format_stream_alternatives(streams),
+    }
+
+
+def _extract_season_episode(
+    season: Optional[int], episode: Optional[int],
+    se: Optional[int], ep: Optional[int]
+) -> tuple[Optional[int], Optional[int]]:
+    s = season if season is not None else se
+    e = episode if episode is not None else ep
+    return s, e
+
+
+def _build_download_params(
+    subject_id: str, p: int, per_page: int, resolution: int,
+    se_ep: tuple[Optional[int], Optional[int]]
+) -> Dict[str, Any]:
+    s, e = se_ep
+    params: Dict[str, Any] = {
+        "subjectId": subject_id, "page": p, "perPage": per_page,
+        "all": 0, "startPosition": 1, "endPosition": per_page,
+        "pagerMode": 0, "resolution": resolution,
+    }
+    if s is not None:
+        params["se"] = s
+        params["epFrom"] = e if e is not None else 1
+        params["epTo"] = e if e is not None else per_page * p or per_page
+    return params
+
+
+def _fetch_download_pages(
+    subject_id: str, page_range: range, per_page: int, resolution: int,
+    se_ep: tuple[Optional[int], Optional[int]]
+) -> tuple[list[Dict[str, Any]], Optional[int]]:
+    ep_def = Endpoints(state["store"].data["endpoints"]).get("resource")
+    items: list[Dict[str, Any]] = []
+    last_upstream_code: Optional[int] = None
+    for p in page_range:
+        params = _build_download_params(subject_id, p, per_page, resolution, se_ep)
+        res = state["client"].request(ep_def, params=params)
+        last_upstream_code = res.get("upstream_code")
+        data = res.get("data")
+        lst = (data or {}).get("list") or [] if isinstance(data, dict) else []
+        if not lst:
+            break
+        items.extend(lst)
+    return items, last_upstream_code
+
+
+def _filter_items_by_season_episode(
+    items: list[Dict[str, Any]], s: Optional[int], e: Optional[int]
+) -> list[Dict[str, Any]]:
+    if s is None or e is None:
+        return items
+    return [
+        it for it in items
+        if str(it.get("se")) == str(s) and str(it.get("ep")) == str(e)
+    ]
+
+
+def _normalize_download_item(it: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    url = it.get("resourceLink")
+    if not url or is_decoy_url(url):
+        return None
+    raw_size = it.get("size")
+    size_mb = round(int(raw_size or 0) / 1e6, 1) if raw_size else None
+    res = it.get("resolution")
+    return {
+        "se": it.get("se"),
+        "ep": it.get("ep"),
+        "episode": it.get("episode"),
+        "title": it.get("title"),
+        "resolution": f"{res}p" if res else None,
+        "codec": it.get("codecName"),
+        "size_mb": size_mb,
+        "duration_seconds": it.get("duration"),
+        "require_member_type": it.get("requireMemberType"),
+        "signed_url": url,
+        "source_url": it.get("sourceUrl"),
+        "is_decoy": False,
+        "bypassed_decoy": False,
+    }
+
+
+def _normalize_download_resources(items: list[Dict[str, Any]]) -> list[Dict[str, Any]]:
+    resources: list[Dict[str, Any]] = []
+    for it in items:
+        entry = _normalize_download_item(it)
+        if entry is not None:
+            resources.append(entry)
+    return resources
+
+
+def _convert_stream_to_download_resource(
+    st: Dict[str, Any], s: Optional[int], e: Optional[int]
+) -> Dict[str, Any]:
+    return {
+        "se": s or 0,
+        "ep": e or 0,
+        "episode": e or 0,
+        "title": st.get("episode_title") or (f"Episode {e}" if e else "Feature"),
+        "resolution": st.get("max_resolution"),
+        "codec": "hevc" if st.get("kind") == "dash" else "h264",
+        "size_mb": st.get("size_mb"),
+        "duration_seconds": st.get("duration_seconds"),
+        "require_member_type": 0,
+        "signed_url": st.get("url"),
+        "cookie": st.get("cookie"),
+        "kind": st.get("kind"),
+        "source_url": st.get("url"),
+        "is_decoy": False,
+        "bypassed_decoy": st.get("bypassed_decoy", True),
+    }
+
+
+def _download_play_info_fallback(
+    subject_id: str, s: Optional[int], e: Optional[int]
+) -> list[Dict[str, Any]]:
+    try:
+        play_ep = Endpoints(state["store"].data["endpoints"]).get("play_info")
+        p_res = state["client"].request(play_ep, params={"subjectId": subject_id, "se": s or 0, "ep": e or 0})
+        streams = normalize_streams(p_res.get("data"))
+        if not streams and s is None and e is None:
+            p_res = state["client"].request(play_ep, params={"subjectId": subject_id, "se": 1, "ep": 1})
+            streams = normalize_streams(p_res.get("data"))
+        return [
+            _convert_stream_to_download_resource(st, s, e)
+            for st in streams
+            if not is_decoy_url(st.get("url"))
+        ]
+    except Exception as exc:
+        log.debug("download play_info fallback failed: %s", exc)
+        return []
+
+
+def _collect_detector_pairs(detectors: list[Any]) -> list[tuple[Dict[str, Any], str]]:
+    pairs: list[tuple[Dict[str, Any], str]] = []
+    for d in detectors:
+        if not isinstance(d, dict):
+            continue
+        for r in d.get("resolutionList") or []:
+            url = r.get("resourceLink") or r.get("downloadUrl")
+            if url and not is_decoy_url(url):
+                pairs.append((r, url))
+    return pairs
+
+
+def _format_resolution_label(raw_res: Any) -> str:
+    res_val = str(raw_res or "720")
+    return res_val if res_val.endswith("p") else f"{res_val}p"
+
+
+def _format_resource_title(title: Any, e: Optional[int]) -> str:
+    if title:
+        return str(title)
+    return f"Episode {e}" if e else "Feature"
+
+
+def _calc_size_mb(raw_size: Any) -> Optional[float]:
+    try:
+        return round(int(raw_size or 0) / 1e6, 1) if raw_size else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _convert_detector_to_download_resource(
+    r: Dict[str, Any], r_url: str, s: Optional[int], e: Optional[int]
+) -> Dict[str, Any]:
+    se_val = s if s is not None else 0
+    ep_val = e if e is not None else 0
+    codec_name = r.get("codecName")
+    return {
+        "se": se_val,
+        "ep": ep_val,
+        "episode": ep_val,
+        "title": _format_resource_title(r.get("title"), e),
+        "resolution": _format_resolution_label(r.get("resolution")),
+        "codec": codec_name if codec_name else "hevc",
+        "size_mb": _calc_size_mb(r.get("size")),
+        "duration_seconds": r.get("duration"),
+        "require_member_type": r.get("requireMemberType", 0),
+        "signed_url": r_url,
+        "cookie": None,
+        "kind": "mp4",
+        "source_url": r_url,
+        "is_decoy": False,
+        "bypassed_decoy": True,
+    }
+
+
+def _download_subject_get_fallback(
+    subject_id: str, s: Optional[int], e: Optional[int]
+) -> list[Dict[str, Any]]:
+    try:
+        get_ep = Endpoints(state["store"].data["endpoints"]).get("subject_get")
+        get_res = state["client"].request(get_ep, params={"subjectId": subject_id})
+        data = get_res.get("data") if isinstance(get_res, dict) else {}
+        detectors = (data or {}).get("resourceDetectors") or []
+        pairs = _collect_detector_pairs(detectors)
+        return [_convert_detector_to_download_resource(r, url, s, e) for r, url in pairs]
+    except Exception as exc:
+        log.debug("download subject_get fallback failed: %s", exc)
+        return []
+
+
+def _resolve_download_resources(
+    items: list[Dict[str, Any]], subject_id: str,
+    s: Optional[int], e: Optional[int]
+) -> list[Dict[str, Any]]:
+    resources = _normalize_download_resources(items)
+    if not resources:
+        resources = _download_play_info_fallback(subject_id, s, e)
+    if not resources:
+        resources = _download_subject_get_fallback(subject_id, s, e)
+    return resources
+
+
+def _filter_and_sort_downloads(
+    resources: list[Dict[str, Any]], min_resolution: int
+) -> list[Dict[str, Any]]:
+    clean = [r for r in resources if not is_decoy_url(r.get("signed_url"))]
+    clean.sort(key=lambda r: _res_num(r.get("resolution")), reverse=True)
+    if min_resolution:
+        filtered = [r for r in clean if _res_num(r.get("resolution")) >= min_resolution]
+        return filtered if filtered else clean
+    return clean
 
 
 @app.get("/titles/{subject_id}/download")
@@ -347,139 +615,23 @@ async def download(request: Request, subject_id: str,
     season/episode (or se/ep aliases) filter to one episode when both given.
     Aggregates `pages` upstream pages so the episode catalog is complete.
     """
-    s = season if season is not None else se
-    e = episode if episode is not None else ep
+    s, e = _extract_season_episode(season, episode, se, ep)
 
-    ep_def = Endpoints(state["store"].data["endpoints"]).get("resource")
-    items, raw_first = [], None
-    for p in range(page, page + max(1, pages)):
-        params = {"subjectId": subject_id, "page": p, "perPage": per_page,
-                  "all": 0, "startPosition": 1, "endPosition": per_page,
-                  "pagerMode": 0, "resolution": resolution}
-        if s is not None:
-            params["se"] = s
-            params["epFrom"] = e if e is not None else 1
-            params["epTo"] = e if e is not None else per_page * p or per_page
-        try:
-            res = state["client"].request(ep_def, params=params)
-        except UpstreamAuthError as exc:
-            return _err(502, "UPSTREAM_AUTH_REJECTED", str(exc))
-        data = res.get("data")
-        if raw_first is None:
-            raw_first = data
-        lst = (data or {}).get("list") or [] if isinstance(data, dict) else []
-        items.extend(lst)
-        if not lst:
-            break
+    try:
+        items, upstream_code = _fetch_download_pages(
+            subject_id, range(page, page + max(1, pages)),
+            per_page, resolution, (s, e)
+        )
+    except UpstreamAuthError as exc:
+        return _err(502, "UPSTREAM_AUTH_REJECTED", str(exc))
 
-    # upstream ignores se/ep on this endpoint -> filter client-side
-    if s is not None and e is not None:
-        items = [it for it in items
-                 if str(it.get("se")) == str(s) and str(it.get("ep")) == str(e)]
-
+    items = _filter_items_by_season_episode(items, s, e)
     if debug_raw:
-        return {"ok": True, "upstream_code": res.get("upstream_code"),
+        return {"ok": True, "upstream_code": upstream_code,
                 "count": len(items), "list": items}
 
-    # normalize with full metadata preserved
-    resources = []
-    for it in items:
-        url = it.get("resourceLink")
-        if not url:
-            continue
-        try:
-            size_mb = int(it.get("size") or 0) / 1e6
-        except (TypeError, ValueError):
-            size_mb = None
-        is_decoy = is_decoy_url(url)
-        resources.append({
-            "se": it.get("se"), "ep": it.get("ep"),
-            "episode": it.get("episode"),
-            "title": it.get("title"),
-            "resolution": f"{it.get('resolution')}p" if it.get("resolution") else None,
-            "codec": it.get("codecName"),
-            "size_mb": round(size_mb, 1) if size_mb else None,
-            "duration_seconds": it.get("duration"),
-            "require_member_type": it.get("requireMemberType"),
-            "signed_url": url,
-            "source_url": it.get("sourceUrl"),
-            "is_decoy": is_decoy,
-            "bypassed_decoy": False,
-        })
-
-    # Strip any active decoys from resources right away
-    resources = [r for r in resources if not is_decoy_url(r.get("signed_url"))]
-
-    # If resources is empty, fallback to play_info streams
-    if not resources:
-        try:
-            play_ep = Endpoints(state["store"].data["endpoints"]).get("play_info")
-            p_res = state["client"].request(play_ep, params={"subjectId": subject_id, "se": s or 0, "ep": e or 0})
-            streams = normalize_streams(p_res.get("data"))
-            if not streams and s is None and e is None:
-                p_res = state["client"].request(play_ep, params={"subjectId": subject_id, "se": 1, "ep": 1})
-                streams = normalize_streams(p_res.get("data"))
-            valid_streams = [st for st in streams if not is_decoy_url(st.get("url"))]
-            if valid_streams:
-                resources = []
-                for st in valid_streams:
-                    resources.append({
-                        "se": s or 0, "ep": e or 0,
-                        "episode": e or 0,
-                        "title": st.get("episode_title") or (f"Episode {e}" if e else "Feature"),
-                        "resolution": st.get("max_resolution"),
-                        "codec": "hevc" if st.get("kind") == "dash" else "h264",
-                        "size_mb": st.get("size_mb"),
-                        "duration_seconds": st.get("duration_seconds"),
-                        "require_member_type": 0,
-                        "signed_url": st.get("url"),
-                        "cookie": st.get("cookie"),
-                        "kind": st.get("kind"),
-                        "source_url": st.get("url"),
-                        "is_decoy": False,
-                        "bypassed_decoy": st.get("bypassed_decoy", True),
-                    })
-        except Exception as exc:
-            log.debug("download play_info fallback failed: %s", exc)
-
-    # If still empty, fallback to subject_get resourceDetectors (direct signed MP4s)
-    if not resources:
-        try:
-            get_ep = Endpoints(state["store"].data["endpoints"]).get("subject_get")
-            get_res = state["client"].request(get_ep, params={"subjectId": subject_id})
-            data = get_res.get("data") or {}
-            for d in data.get("resourceDetectors") or []:
-                for r in d.get("resolutionList") or []:
-                    r_url = r.get("resourceLink") or r.get("downloadUrl")
-                    if r_url and not is_decoy_url(r_url):
-                        res_val = str(r.get("resolution") or "720")
-                        resources.append({
-                            "se": s or 0, "ep": e or 0,
-                            "episode": e or 0,
-                            "title": r.get("title") or (f"Episode {e}" if e else "Feature"),
-                            "resolution": f"{res_val}p" if not res_val.endswith("p") else res_val,
-                            "codec": r.get("codecName") or "hevc",
-                            "size_mb": round(int(r.get("size") or 0) / 1e6, 1) if r.get("size") else None,
-                            "duration_seconds": r.get("duration"),
-                            "require_member_type": r.get("requireMemberType", 0),
-                            "signed_url": r_url,
-                            "cookie": None,
-                            "kind": "mp4",
-                            "source_url": r_url,
-                            "is_decoy": False,
-                            "bypassed_decoy": True,
-                        })
-        except Exception as exc:
-            log.debug("download subject_get fallback failed: %s", exc)
-
-    # Final strict guard: NEVER output a decoy URL
-    resources = [r for r in resources if not is_decoy_url(r.get("signed_url"))]
-
-    # Sort resources highest resolution first (1080p > 720p > 480p > 360p)
-    resources.sort(key=lambda r: _res_num(r.get("resolution")), reverse=True)
-    if min_resolution:
-        resources = [r for r in resources
-                     if _res_num(r["resolution"]) >= min_resolution] or resources
+    resources = _resolve_download_resources(items, subject_id, s, e)
+    resources = _filter_and_sort_downloads(resources, min_resolution)
     if not resources:
         return _err(404, "NO_DOWNLOADS_FOUND",
                     "no resource links; try ?debug_raw=true to inspect payload")

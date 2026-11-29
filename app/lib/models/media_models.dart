@@ -100,6 +100,9 @@ class DownloadTask {
   final String id;
   final String title;
   String filePath;
+  String url;
+  String? cookie;
+  String ext;
   double progress;
   bool isCompleted;
   bool isCancelled;
@@ -109,9 +112,38 @@ class DownloadTask {
     required this.id,
     required this.title,
     required this.filePath,
+    this.url = '',
+    this.cookie,
+    this.ext = 'mp4',
     this.progress = 0.0,
     this.isCompleted = false,
     this.isCancelled = false,
     this.status = 'Downloading',
   });
+
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'title': title,
+        'filePath': filePath,
+        'url': url,
+        'cookie': cookie,
+        'ext': ext,
+        'progress': progress,
+        'isCompleted': isCompleted,
+        'isCancelled': isCancelled,
+        'status': status,
+      };
+
+  factory DownloadTask.fromJson(Map<String, dynamic> json) => DownloadTask(
+        id: json['id']?.toString() ?? '',
+        title: json['title']?.toString() ?? 'Download',
+        filePath: json['filePath']?.toString() ?? '',
+        url: json['url']?.toString() ?? '',
+        cookie: json['cookie']?.toString(),
+        ext: json['ext']?.toString() ?? 'mp4',
+        progress: (json['progress'] as num?)?.toDouble() ?? 0.0,
+        isCompleted: json['isCompleted'] == true,
+        isCancelled: json['isCancelled'] == true,
+        status: json['status']?.toString() ?? 'Pending',
+      );
 }

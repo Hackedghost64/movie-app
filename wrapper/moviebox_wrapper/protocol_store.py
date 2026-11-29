@@ -78,6 +78,29 @@ def _tail(v: Any) -> Optional[str]:
     return None if v is None else str(v)[-4:]
 
 
+def _diff_secrets(
+    cur_secrets: Dict[str, Any], new_secrets: Dict[str, str]
+) -> tuple[Dict[str, Dict[str, Optional[str]]], List[str]]:
+    changed: Dict[str, Dict[str, Optional[str]]] = {}
+    for k, old_v in cur_secrets.items():
+        new_v = new_secrets.get(k)
+        if new_v and new_v != old_v:
+            changed[k] = {"old": old_v, "new": new_v}
+    added = [f"secrets.{k}" for k in new_secrets if k not in cur_secrets]
+    return changed, added
+
+
+def _diff_app_fields(
+    cur_app: Dict[str, Any], ex_app: Dict[str, Any]
+) -> Dict[str, Dict[str, Any]]:
+    changed: Dict[str, Dict[str, Any]] = {}
+    for field in ("package", "version_name", "version_code"):
+        nv = ex_app.get(field)
+        if nv and str(nv) != str(cur_app.get(field, "")):
+            changed[f"app.{field}"] = {"old": cur_app.get(field), "new": nv}
+    return changed
+
+
 def diff_extracted(current: Dict[str, Any], extracted: Dict[str, Any],
                    required: List[str]) -> ProtocolDiff:
     """Compare freshly-extracted APK facts against the live protocol dict."""
@@ -86,23 +109,9 @@ def diff_extracted(current: Dict[str, Any], extracted: Dict[str, Any],
         k: v for k, v in (extracted.get("secrets") or {}).items() if v
     }
     cur_secrets: Dict[str, Any] = current.get("secrets", {})
-    for k, old_v in cur_secrets.items():
-        new_v = new_secrets.get(k)
-        if new_v and new_v != old_v:
-            d.changed_secrets[k] = {"old": old_v, "new": new_v}
-    for k, new_v in new_secrets.items():
-        if k not in cur_secrets:
-            d.added_manifest_keys.append(f"secrets.{k}")
-
-    for req in required:
-        if not new_secrets.get(req):
-            d.missing_required.append(req)
-
-    ex_app = extracted.get("app") or {}
-    for field in ("package", "version_name", "version_code"):
-        nv = ex_app.get(field)
-        if nv and str(nv) != str(current.get("app", {}).get(field, "")):
-            d.changed_app[f"app.{field}"] = {"old": current.get("app", {}).get(field), "new": nv}
+    d.changed_secrets, d.added_manifest_keys = _diff_secrets(cur_secrets, new_secrets)
+    d.missing_required = [req for req in required if not new_secrets.get(req)]
+    d.changed_app = _diff_app_fields(current.get("app") or {}, extracted.get("app") or {})
     return d
 
 

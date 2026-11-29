@@ -1,17 +1,65 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 import 'package:open_filex/open_filex.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import '../models/media_models.dart';
 
 class DownloadService extends ChangeNotifier {
   static final DownloadService instance = DownloadService._();
-  DownloadService._();
+  DownloadService._() {
+    _loadTasks();
+  }
+
+  static const String _tasksPrefKey = 'mbx_download_tasks_v1';
+  static const String _userAgent =
+      'Mozilla/5.0 (Android; Mobile; rv:109.0) Gecko/109.0 Firefox/118.0';
+  static const String _referer = 'https://h5-static.aoneroom.com/';
 
   final List<DownloadTask> _tasks = [];
   List<DownloadTask> get tasks => List.unmodifiable(_tasks);
+  bool _loaded = false;
+
+  Map<String, String> _buildHeaders(String? cookie) {
+    final headers = <String, String>{
+      'User-Agent': _userAgent,
+      'Referer': _referer,
+    };
+    if (cookie != null && cookie.isNotEmpty) {
+      headers['Cookie'] = cookie;
+    }
+    return headers;
+  }
+
+  Future<void> _loadTasks() async {
+    if (_loaded) return;
+    _loaded = true;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_tasksPrefKey);
+      if (raw == null || raw.isEmpty) return;
+      final list = jsonDecode(raw) as List<dynamic>;
+      for (final item in list) {
+        final task = DownloadTask.fromJson(Map<String, dynamic>.from(item as Map));
+        if (!task.isCompleted && !task.isCancelled && !task.status.startsWith('Failed')) {
+          task.status = 'Failed: Interrupted';
+        }
+        _tasks.add(task);
+      }
+      notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> _saveTasks() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final encoded = jsonEncode(_tasks.map((t) => t.toJson()).toList());
+      await prefs.setString(_tasksPrefKey, encoded);
+    } catch (_) {}
+  }
 
   Future<String> _getDownloadDir() async {
     Directory? dir;
@@ -35,10 +83,27 @@ class DownloadService extends ChangeNotifier {
       if (task.id == id && !task.isCompleted) {
         task.isCancelled = true;
         task.status = 'Cancelled';
+        _saveTasks();
         notifyListeners();
         break;
       }
     }
+  }
+
+  Future<void> retryDownload(String id) async {
+    final idx = _tasks.indexWhere((t) => t.id == id);
+    if (idx == -1) return;
+    final old = _tasks[idx];
+    if (old.url.isEmpty) return;
+    _tasks.removeAt(idx);
+    await _saveTasks();
+    await startDownload(
+      id: old.id,
+      title: old.title,
+      url: old.url,
+      cookie: old.cookie,
+      ext: old.ext,
+    );
   }
 
   Future<void> deleteDownload(String id) async {
@@ -51,13 +116,15 @@ class DownloadService extends ChangeNotifier {
         if (await f.exists()) {
           await f.delete();
         }
-        // If it was a DASH folder, delete parent dir if named after title
+        // If it was a DASH/HLS folder, delete parent dir if named after title
         final parent = f.parent;
-        if (await parent.exists() && parent.path.endsWith(task.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_'))) {
+        if (await parent.exists() &&
+            parent.path.endsWith(task.title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_'))) {
           await parent.delete(recursive: true);
         }
       } catch (_) {}
       _tasks.removeAt(idx);
+      await _saveTasks();
       notifyListeners();
     }
   }
@@ -69,10 +136,15 @@ class DownloadService extends ChangeNotifier {
     String? cookie,
     String ext = "mp4",
   }) async {
-    // Avoid duplicate download tasks
-    final existing = _tasks.where((t) => t.id == id).toList();
-    if (existing.isNotEmpty && !existing.first.isCancelled && !existing.first.status.contains('Failed')) {
-      return;
+    await _loadTasks();
+    // Avoid duplicate active/completed download tasks; allow re-downloading failed/cancelled
+    final existingIdx = _tasks.indexWhere((t) => t.id == id);
+    if (existingIdx != -1) {
+      final existing = _tasks[existingIdx];
+      if (!existing.isCancelled && !existing.status.startsWith('Failed')) {
+        return;
+      }
+      _tasks.removeAt(existingIdx);
     }
 
     final sanitizedTitle = title.replaceAll(RegExp(r'[\\/:*?"<>|]'), '_');
@@ -83,8 +155,12 @@ class DownloadService extends ChangeNotifier {
       id: id,
       title: title,
       filePath: defaultFilePath,
+      url: url,
+      cookie: cookie,
+      ext: ext,
     );
     _tasks.insert(0, task);
+    _saveTasks();
     notifyListeners();
 
     if (url.contains('.mpd')) {
@@ -94,6 +170,7 @@ class DownloadService extends ChangeNotifier {
     } else {
       await _downloadDirectStream(task, defaultFilePath, url, cookie);
     }
+    _saveTasks();
   }
 
   Future<void> _downloadDashStream(
@@ -383,36 +460,39 @@ class DownloadService extends ChangeNotifier {
     String url,
     String? cookie,
   ) async {
+    final client = http.Client();
+    final file = File(filePath);
+    IOSink? sink;
     try {
       final request = http.Request('GET', Uri.parse(url));
-      if (cookie != null && cookie.isNotEmpty) {
-        request.headers['Cookie'] = cookie;
-      }
-      request.headers['User-Agent'] = 'Mozilla/5.0 (Android; Mobile; rv:109.0) Gecko/109.0 Firefox/118.0';
+      request.headers.addAll(_buildHeaders(cookie));
 
-      final client = http.Client();
-      final response = await client.send(request);
+      final response = await client.send(request).timeout(const Duration(seconds: 20));
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        throw Exception('HTTP ${response.statusCode} downloading media');
+      }
 
       final totalBytes = response.contentLength ?? 0;
       int receivedBytes = 0;
 
-      final file = File(filePath);
-      final sink = file.openWrite();
+      final activeSink = file.openWrite();
+      sink = activeSink;
       int lastNotificationMs = 0;
 
       await for (var chunk in response.stream) {
         if (task.isCancelled) {
-          await sink.close();
-          client.close();
+          await activeSink.close();
+          sink = null;
           if (await file.exists()) await file.delete();
           return;
         }
 
-        sink.add(chunk);
+        activeSink.add(chunk);
         receivedBytes += chunk.length;
         if (totalBytes > 0) {
-          task.progress = receivedBytes / totalBytes;
-          task.status = '${(task.progress * 100).toStringAsFixed(1)}% (${(receivedBytes / 1048576).toStringAsFixed(1)} MB / ${(totalBytes / 1048576).toStringAsFixed(1)} MB)';
+          task.progress = (receivedBytes / totalBytes).clamp(0.0, 1.0);
+          task.status =
+              '${(task.progress * 100).toStringAsFixed(1)}% (${(receivedBytes / 1048576).toStringAsFixed(1)} MB / ${(totalBytes / 1048576).toStringAsFixed(1)} MB)';
         } else {
           task.status = '${(receivedBytes / 1048576).toStringAsFixed(1)} MB downloaded';
         }
@@ -424,22 +504,36 @@ class DownloadService extends ChangeNotifier {
         }
       }
 
-      await sink.close();
-      client.close();
+      await activeSink.close();
+      sink = null;
 
+      if (receivedBytes == 0) {
+        throw Exception('Empty response body received');
+      }
       if (receivedBytes < 50000 && (url.contains('.m3u8') || url.contains('.mpd'))) {
-        throw Exception("Manifest payload received in direct file stream without video chunks.");
+        throw Exception('Manifest payload received in direct file stream without video chunks.');
       }
 
       task.isCompleted = true;
       task.progress = 1.0;
-      task.status = 'Completed';
+      final finalMb = (receivedBytes / 1048576).toStringAsFixed(1);
+      task.status = 'Completed ($finalMb MB)';
       notifyListeners();
     } catch (e) {
+      if (sink != null) {
+        await sink.close();
+      }
+      if (await file.exists()) {
+        try {
+          await file.delete();
+        } catch (_) {}
+      }
       if (!task.isCancelled) {
         task.status = 'Failed: $e';
         notifyListeners();
       }
+    } finally {
+      client.close();
     }
   }
 

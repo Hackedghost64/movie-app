@@ -11,19 +11,23 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import secrets
 import threading
 import time
 from pathlib import Path
-from typing import List, Optional
+from typing import Callable, List, Optional, Union
 
 from fastapi import HTTPException, Request
+
+logger = logging.getLogger(__name__)
 
 
 class ApiKeyStore:
     FILE = "api_keys.json"
 
     def __init__(self, directory: Path):
+        self.directory = directory
         self.path = directory / self.FILE
         self._lock = threading.Lock()
 
@@ -32,11 +36,12 @@ class ApiKeyStore:
             return []
         try:
             return json.loads(self.path.read_text(encoding="utf-8"))
-        except Exception:
+        except (json.JSONDecodeError, OSError) as exc:
+            logger.debug("Failed to load api keys from %s: %s", self.path, exc)
             return []
 
     def _save(self, keys: List[dict]) -> None:
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.directory.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(keys, indent=2), encoding="utf-8")
         tmp.replace(self.path)
@@ -114,19 +119,30 @@ def extract_api_key(request: Request) -> Optional[str]:
     return request.query_params.get("api_key")
 
 
-def make_auth_dependency(store: ApiKeyStore, mode: str):
-    """mode: true | false | 'auto'"""
-    def guard(request: Request) -> None:
-        enforce = True if mode is True else False if mode is False \
-            else store.count > 0
+class _AuthGuard:
+    def __init__(self, store: ApiKeyStore, mode: Union[str, bool]):
+        self.store = store
+        self.mode = mode
+
+    def __call__(self, request: Request) -> None:
+        enforce = (
+            True if self.mode is True
+            else False if self.mode is False
+            else self.store.count > 0
+        )
         if not enforce:
             return
         if request.url.path == "/health":
             return
         raw = extract_api_key(request)
-        if not raw or not store.verify(raw):
+        if not raw or not self.store.verify(raw):
             raise HTTPException(
                 status_code=401,
                 detail="invalid or missing X-API-Key (create one: mbx key create <name>)",
-                headers={"WWW-Authenticate": "ApiKey"})
-    return guard
+                headers={"WWW-Authenticate": "ApiKey"},
+            )
+
+
+def make_auth_dependency(store: ApiKeyStore, mode: Union[str, bool]) -> Callable[[Request], None]:
+    """mode: true | false | 'auto'"""
+    return _AuthGuard(store, mode)

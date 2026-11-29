@@ -9,9 +9,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import logging
 from dataclasses import dataclass
 from typing import Dict, List, Optional
 from urllib.parse import unquote
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -44,7 +47,8 @@ def canonicalize_query(query_string: str) -> str:
         try:
             k = unquote(k_raw)
             v = unquote(v_raw)
-        except Exception:
+        except Exception as exc:
+            logger.debug("Query part unquote failed: %s", exc)
             k, v = k_raw, v_raw
         if k == "":
             continue
@@ -53,26 +57,36 @@ def canonicalize_query(query_string: str) -> str:
     return "&".join(f"{k}={v}" for k, v in ordered)
 
 
+_HEADER_FIELDS = {
+    "accept": "accept",
+    "content_type": "content-type",
+    "content_length": "content-length",
+}
+
+
+def _body_md5_field(body: Optional[bytes], body_md5_limit: int) -> str:
+    if not body:
+        return ""
+    blob = body[:body_md5_limit] if len(body) > body_md5_limit else body
+    return hashlib.md5(blob).hexdigest()
+
+
+def _path_query_field(path: str, query: str) -> str:
+    cq = canonicalize_query(query)
+    return f"{path}?{cq}" if cq else path
+
+
 def _field_value(field: str, req: SignRequest, body_md5_limit: int) -> str:
-    h = req.headers
     if field == "method":
         return req.method.upper()
-    if field == "accept":
-        return h.get("accept", "")
-    if field == "content_type":
-        return h.get("content-type", "")
-    if field == "content_length":
-        return h.get("content-length", "")
+    if field in _HEADER_FIELDS:
+        return req.headers.get(_HEADER_FIELDS[field], "")
     if field == "timestamp":
         return str(req.timestamp_ms)
     if field == "body_md5":
-        if not req.body:
-            return ""
-        blob = req.body[:body_md5_limit] if len(req.body) > body_md5_limit else req.body
-        return hashlib.md5(blob).hexdigest()
+        return _body_md5_field(req.body, body_md5_limit)
     if field == "path_query":
-        cq = canonicalize_query(req.query)
-        return f"{req.path}?{cq}" if cq else req.path
+        return _path_query_field(req.path, req.query)
     raise KeyError(f"unknown canonical field: {field}")
 
 

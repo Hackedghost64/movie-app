@@ -64,24 +64,38 @@ def _extract_from_apk(apk_path: Path) -> Extraction:
     return _from_axml_doc(doc, str(apk_path))
 
 
-def _extract_from_tree(path: Path) -> Extraction:
-    manifest = path if path.is_file() and path.name == "AndroidManifest.xml" \
-        else path / "AndroidManifest.xml"
+def _resolve_manifest_path(path: Path) -> Path:
+    if path.is_file() and path.name == "AndroidManifest.xml":
+        return path
+    manifest = path / "AndroidManifest.xml"
     if not manifest.exists():
         raise FileNotFoundError(f"AndroidManifest.xml not found under {path}")
-    root = ET.parse(manifest).getroot()
-    ex = Extraction(source=str(manifest))
-    ex.package = root.get("package", "")
-    ex.version_name = root.get("{http://schemas.android.com/apk/res/android}versionName", "") \
-        or root.get("versionName", "")
-    vc = root.get("{http://schemas.android.com/apk/res/android}versionCode") \
-        or root.get("versionCode") or ""
-    ex.version_code = vc
+    return manifest
+
+
+def _extract_tree_attrs(root: ET.Element) -> tuple[str, str, str]:
+    pkg = root.get("package", "")
+    vn = root.get(f"{ANDROID_NS}versionName") or root.get("versionName") or ""
+    vc = root.get(f"{ANDROID_NS}versionCode") or root.get("versionCode") or ""
+    return pkg, vn, vc
+
+
+def _extract_tree_meta(root: ET.Element) -> Dict[str, str]:
+    meta: Dict[str, str] = {}
     for md in root.iter("meta-data"):
         name = md.get(f"{ANDROID_NS}name") or md.get("name") or ""
         value = md.get(f"{ANDROID_NS}value") or md.get("value") or ""
         if name:
-            ex.all_meta[name] = value
+            meta[name] = value
+    return meta
+
+
+def _extract_from_tree(path: Path) -> Extraction:
+    manifest = _resolve_manifest_path(path)
+    root = ET.parse(manifest).getroot()
+    ex = Extraction(source=str(manifest))
+    ex.package, ex.version_name, ex.version_code = _extract_tree_attrs(root)
+    ex.all_meta = _extract_tree_meta(root)
     _map_secrets(ex)
     return ex
 

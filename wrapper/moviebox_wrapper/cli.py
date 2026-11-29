@@ -44,6 +44,11 @@ def main() -> int:
 
     p_serve = sub.add_parser("serve", help="run gateway in foreground")
     p_serve.add_argument("--host"); p_serve.add_argument("--port", type=int)
+
+    p_proxy = sub.add_parser("proxy", help="host media proxy server in foreground (mode=proxy)")
+    p_proxy.add_argument("--host", default="0.0.0.0")
+    p_proxy.add_argument("--port", type=int)
+
     sub.add_parser("up", help="start gateway as background daemon")
     sub.add_parser("down", help="stop daemon")
     sub.add_parser("status", help="gateway + protocol state")
@@ -140,6 +145,26 @@ def main() -> int:
         cfg = settings()
         host = args.host or cfg.get("server.host", "0.0.0.0")
         port = args.port or int(cfg.get("server.port", 8399))
+        uvicorn.run("moviebox_wrapper.main:app", host=host, port=port)
+        return 0
+
+    if args.cmd == "proxy":
+        import socket
+        import uvicorn
+        from .config import settings
+        cfg = settings()
+        _set_config_line(cfg.config_path, r"^\s*mode\s*:", "mode: proxy")
+        host = args.host or cfg.get("server.host", "0.0.0.0")
+        port = args.port or int(cfg.get("server.port", 8399))
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("8.8.8.8", 80))
+            lan_ip = s.getsockname()[0]
+            s.close()
+        except OSError:
+            lan_ip = "127.0.0.1"
+        ok(f"Hosting MBX Proxy Server on http://{lan_ip}:{port} (local: http://127.0.0.1:{port})")
+        info("Media relay endpoint: /media?url=<encoded_url>   Health: /health")
         uvicorn.run("moviebox_wrapper.main:app", host=host, port=port)
         return 0
 

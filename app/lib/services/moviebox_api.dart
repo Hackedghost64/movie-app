@@ -148,17 +148,42 @@ class MovieBoxApi {
     return "$timestampMs|2|$digestB64";
   }
 
-  /// Bootstraps an anonymous session token via search-suggest endpoint.
+  /// Bootstraps an anonymous session token via visitor-login or search-suggest.
   Future<void> _bootstrapSession({bool force = false}) async {
     if (!force && _sessionToken != null && _sessionToken!.isNotEmpty) return;
     if (_bootstrapCompleter != null) return _bootstrapCompleter!.future;
 
     _bootstrapCompleter = Completer<void>();
     try {
+      // 1. Try official visitor-login endpoint
+      try {
+        final loginRes = await _requestDirectRaw(
+          "POST",
+          "/wefeed-mobile-bff/user-api/visitor-login",
+          params: {"host": defaultApiHost},
+          jsonBody: {"deviceModel": "Pixel 8 Pro"},
+        );
+        final token = loginRes["data"]?["token"];
+        if (token != null && token is String && token.isNotEmpty) {
+          _sessionToken = token;
+          try {
+            final prefs = await SharedPreferences.getInstance();
+            await prefs.setString("session_token", token);
+          } catch (_) {}
+          if (!_bootstrapCompleter!.isCompleted) {
+            _bootstrapCompleter!.complete();
+          }
+          return;
+        }
+      } catch (loginErr) {
+        debugPrint("visitor-login bootstrap failed ($loginErr), falling back to search-suggest");
+      }
+
+      // 2. Fallback to search-suggest
       await _requestDirectRaw(
         "GET",
         "/wefeed-mobile-bff/subject-api/search-suggest",
-        params: {"q": "a"},
+        params: {"host": defaultApiHost, "q": "a"},
       );
       if (!_bootstrapCompleter!.isCompleted) {
         _bootstrapCompleter!.complete();
@@ -200,6 +225,9 @@ class MovieBoxApi {
       "x-tr-region": "US",
       "X-Client-Status": "1",
       "X-Client-Info": _generateClientInfo(),
+      "X-Play-Mode": "2",
+      "X-M-Version": appVersion,
+      "Referer": "https://$defaultApiHost/",
       "x-client-token": clientToken,
       "token": clientToken,
     };
@@ -357,7 +385,9 @@ class MovieBoxApi {
       final list = res["data"]?["list"] as List? ?? [];
       rawItems = list.map((e) => MediaItem.fromJson(e as Map<String, dynamic>)).toList();
     } else {
-      final res = await _requestDirect("GET", "/wefeed-mobile-bff/subject-api/search-rank/v2");
+      final res = await _requestDirect("GET", "/wefeed-mobile-bff/subject-api/search-rank/v2", params: {
+        "host": defaultApiHost,
+      });
       final List<MediaItem> items = [];
       final seenIds = <String>{};
       final data = res["data"];
@@ -588,7 +618,7 @@ class MovieBoxApi {
         try {
           _sessionToken = null;
           await _bootstrapSession(force: true);
-          res = await _requestDirectRaw("GET", "/wefeed-mobile-bff/subject-api/play-info", params: {
+          res = await _requestDirect("GET", "/wefeed-mobile-bff/subject-api/play-info", params: {
             "host": defaultApiHost,
             "subjectId": subjectId,
             "se": season.toString(),
@@ -598,10 +628,71 @@ class MovieBoxApi {
         } catch (_) {}
       }
 
-      // Fallback 1: If season == 0 returned 0 streams, try season = 1
-      if (rawStreams.isEmpty && season == 0) {
+      final List<StreamOption> streams = [];
+      final seenUrls = <String>{};
+
+      void parseRawStreams(List rawList) {
+        for (var s in rawList) {
+          final rawUrl = s["url"]?.toString() ?? "";
+          final signCookie = s["signCookie"]?.toString();
+          final realTuple = extractRealStreamFromCookie(signCookie);
+
+          String effectiveUrl = rawUrl;
+          String effectiveKind = (s["format"] ?? "mp4").toString().toLowerCase();
+          bool isDecoyBypassed = false;
+          final isDecoy = isDecoyUrl(rawUrl);
+
+          if (realTuple != null && (isDecoy || rawUrl.isEmpty || rawUrl.contains("aoneroom.com/other"))) {
+            effectiveUrl = realTuple[0];
+            effectiveKind = realTuple[1];
+            isDecoyBypassed = true;
+          } else if (isDecoy) {
+            // Strict: drop unbypassed decoy update videos completely
+            continue;
+          } else {
+            final fmt = (s["format"] ?? "").toString().toUpperCase();
+            effectiveKind = fmt == "DASH"
+                ? "dash"
+                : (fmt == "HLS" ? "hls" : (realTuple != null ? realTuple[1] : fmt.toLowerCase()));
+          }
+
+          if (effectiveUrl.isEmpty || seenUrls.contains(effectiveUrl)) continue;
+          if (isDecoy && !isDecoyBypassed) continue;
+
+          seenUrls.add(effectiveUrl);
+
+          var resStr = s["resolutions"]?.toString() ?? s["resolution"]?.toString() ?? "720";
+          if (resStr.contains(",")) {
+            final list = resStr.split(",").map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+            if (list.isNotEmpty) {
+              resStr = list.first;
+            }
+          }
+          if (!resStr.endsWith("p") && int.tryParse(resStr) != null) {
+            resStr = "${resStr}p";
+          }
+
+          final sizeVal = s["size"];
+          final sizeMb = sizeVal != null ? (double.tryParse(sizeVal.toString()) ?? 0) / 1e6 : null;
+
+          streams.add(StreamOption(
+            url: effectiveUrl,
+            kind: effectiveKind,
+            resolution: resStr,
+            sizeMb: sizeMb != null ? double.parse(sizeMb.toStringAsFixed(1)) : null,
+            durationSeconds: s["duration"] as int?,
+            cookie: signCookie != null ? _cleanCookie(signCookie) : null,
+            bypassedDecoy: isDecoyBypassed,
+          ));
+        }
+      }
+
+      parseRawStreams(rawStreams);
+
+      // Fallback 1: If season == 0 yielded 0 valid streams, try season = 1
+      if (streams.isEmpty && season == 0) {
         try {
-          final fbRes = await _requestDirectRaw("GET", "/wefeed-mobile-bff/subject-api/play-info", params: {
+          final fbRes = await _requestDirect("GET", "/wefeed-mobile-bff/subject-api/play-info", params: {
             "host": defaultApiHost,
             "subjectId": subjectId,
             "se": "1",
@@ -609,15 +700,15 @@ class MovieBoxApi {
           });
           final fbStreams = fbRes["data"]?["streams"] as List? ?? [];
           if (fbStreams.isNotEmpty) {
-            rawStreams = fbStreams;
+            parseRawStreams(fbStreams);
           }
         } catch (_) {}
       }
 
-      // Fallback 2: If season > 0 and episode == 0 returned 0 streams, try episode = 1
-      if (rawStreams.isEmpty && season > 0 && episode == 0) {
+      // Fallback 2: If season > 0 and episode == 0 yielded 0 valid streams, try episode = 1
+      if (streams.isEmpty && season > 0 && episode == 0) {
         try {
-          final fbRes = await _requestDirectRaw("GET", "/wefeed-mobile-bff/subject-api/play-info", params: {
+          final fbRes = await _requestDirect("GET", "/wefeed-mobile-bff/subject-api/play-info", params: {
             "host": defaultApiHost,
             "subjectId": subjectId,
             "se": season.toString(),
@@ -625,72 +716,15 @@ class MovieBoxApi {
           });
           final fbStreams = fbRes["data"]?["streams"] as List? ?? [];
           if (fbStreams.isNotEmpty) {
-            rawStreams = fbStreams;
+            parseRawStreams(fbStreams);
           }
         } catch (_) {}
-      }
-
-      final List<StreamOption> streams = [];
-      final seenUrls = <String>{};
-
-      for (var s in rawStreams) {
-        final rawUrl = s["url"]?.toString() ?? "";
-        final signCookie = s["signCookie"]?.toString();
-        final realTuple = extractRealStreamFromCookie(signCookie);
-
-        String effectiveUrl = rawUrl;
-        String effectiveKind = (s["format"] ?? "mp4").toString().toLowerCase();
-        bool isDecoyBypassed = false;
-        final isDecoy = isDecoyUrl(rawUrl);
-
-        if (realTuple != null && (isDecoy || rawUrl.isEmpty || rawUrl.contains("aoneroom.com/other"))) {
-          effectiveUrl = realTuple[0];
-          effectiveKind = realTuple[1];
-          isDecoyBypassed = true;
-        } else if (isDecoy) {
-          // Strict: drop unbypassed decoy update videos completely
-          continue;
-        } else {
-          final fmt = (s["format"] ?? "").toString().toUpperCase();
-          effectiveKind = fmt == "DASH"
-              ? "dash"
-              : (fmt == "HLS" ? "hls" : (realTuple != null ? realTuple[1] : fmt.toLowerCase()));
-        }
-
-        if (effectiveUrl.isEmpty || seenUrls.contains(effectiveUrl)) continue;
-        if (isDecoy && !isDecoyBypassed) continue;
-
-        seenUrls.add(effectiveUrl);
-
-        var resStr = s["resolutions"]?.toString() ?? s["resolution"]?.toString() ?? "720";
-        if (resStr.contains(",")) {
-          final list = resStr.split(",").map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
-          if (list.isNotEmpty) {
-            resStr = list.first;
-          }
-        }
-        if (!resStr.endsWith("p") && int.tryParse(resStr) != null) {
-          resStr = "${resStr}p";
-        }
-
-        final sizeVal = s["size"];
-        final sizeMb = sizeVal != null ? (double.tryParse(sizeVal.toString()) ?? 0) / 1e6 : null;
-
-        streams.add(StreamOption(
-          url: effectiveUrl,
-          kind: effectiveKind,
-          resolution: resStr,
-          sizeMb: sizeMb != null ? double.parse(sizeMb.toStringAsFixed(1)) : null,
-          durationSeconds: s["duration"] as int?,
-          cookie: signCookie != null ? _cleanCookie(signCookie) : null,
-          bypassedDecoy: isDecoyBypassed,
-        ));
       }
 
       // Fallback 3: If no valid streams found from play-info, query the /resource endpoint
       if (streams.isEmpty) {
         try {
-          final resObj = await _requestDirectRaw("GET", "/wefeed-mobile-bff/subject-api/resource", params: {
+          final resObj = await _requestDirect("GET", "/wefeed-mobile-bff/subject-api/resource", params: {
             "host": defaultApiHost,
             "subjectId": subjectId,
             "se": season.toString(),
@@ -729,7 +763,7 @@ class MovieBoxApi {
       // Fallback 4: Query /subject-api/get resourceDetectors for direct signed streams
       if (streams.isEmpty) {
         try {
-          final getObj = await _requestDirectRaw("GET", "/wefeed-mobile-bff/subject-api/get", params: {
+          final getObj = await _requestDirect("GET", "/wefeed-mobile-bff/subject-api/get", params: {
             "host": defaultApiHost,
             "subjectId": subjectId,
           });

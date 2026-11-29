@@ -57,6 +57,8 @@ class DownloadsScreen extends StatelessWidget {
                   onTap: () {
                     if (task.isCompleted) {
                       _playOffline(context, task);
+                    } else {
+                      _showTaskActions(context, task, downloadCoordinator);
                     }
                   },
                   child: Card(
@@ -113,13 +115,19 @@ class DownloadsScreen extends StatelessWidget {
                                   tooltip: "Delete Download",
                                   onPressed: () => downloadCoordinator.deleteDownload(task.id),
                                 ),
-                              ] else if (!task.isCancelled) ...[
+                              ] else if (!task.isCancelled && !task.status.startsWith('Failed')) ...[
                                 IconButton(
                                   icon: const Icon(Icons.close, color: Colors.white54, size: 22),
                                   tooltip: "Cancel Download",
                                   onPressed: () => downloadCoordinator.cancelDownload(task.id),
                                 ),
                               ] else ...[
+                                if (task.url.isNotEmpty)
+                                  IconButton(
+                                    icon: const Icon(Icons.refresh, color: Colors.amberAccent, size: 22),
+                                    tooltip: "Retry Download",
+                                    onPressed: () => downloadCoordinator.service.retryDownload(task.id),
+                                  ),
                                 IconButton(
                                   icon: const Icon(Icons.delete_outline, color: Colors.white54, size: 22),
                                   tooltip: "Remove",
@@ -155,5 +163,55 @@ class DownloadsScreen extends StatelessWidget {
 
   void _playOffline(BuildContext context, DownloadTask task) {
     PlaybackCoordinator.instance.launchOfflinePlayer(context, task: task);
+  }
+
+  void _showTaskActions(
+    BuildContext context,
+    DownloadTask task,
+    DownloadCoordinator coordinator,
+  ) {
+    final isFailedOrCancelled = task.isCancelled || task.status.startsWith('Failed');
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF1A1A1A),
+        title: Text(
+          task.title,
+          style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.bold),
+          maxLines: 2,
+          overflow: TextOverflow.ellipsis,
+        ),
+        content: Text(task.status, style: const TextStyle(color: Colors.white70, fontSize: 13)),
+        actions: [
+          if (isFailedOrCancelled && task.url.isNotEmpty)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                coordinator.service.retryDownload(task.id);
+              },
+              child: const Text('Retry', style: TextStyle(color: Colors.amberAccent)),
+            ),
+          if (!isFailedOrCancelled && !task.isCompleted)
+            TextButton(
+              onPressed: () {
+                Navigator.pop(ctx);
+                coordinator.cancelDownload(task.id);
+              },
+              child: const Text('Cancel', style: TextStyle(color: Colors.orangeAccent)),
+            ),
+          TextButton(
+            onPressed: () {
+              Navigator.pop(ctx);
+              coordinator.deleteDownload(task.id);
+            },
+            child: const Text('Delete', style: TextStyle(color: Colors.redAccent)),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Close', style: TextStyle(color: Colors.white70)),
+          ),
+        ],
+      ),
+    );
   }
 }

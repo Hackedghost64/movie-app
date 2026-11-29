@@ -87,14 +87,17 @@ def _decode_len16(buf: bytes, pos: int) -> Tuple[int, int]:
     return w, pos + 2
 
 
-def _resolve_typed(strings: List[str], raw_value: int, data_type: int, data: int) -> str:
-    if raw_value != 0xFFFFFFFF and raw_value != -1:
-        try:
-            return strings[raw_value] if raw_value < len(strings) else ""
-        except IndexError:
-            return ""
+def _resolve_raw_string(strings: List[str], raw_value: int) -> Optional[str]:
+    if raw_value not in (0xFFFFFFFF, -1):
+        if 0 <= raw_value < len(strings):
+            return strings[raw_value]
+        return ""
+    return None
+
+
+def _resolve_data_type(strings: List[str], data_type: int, data: int) -> str:
     if data_type == TYPE_STRING:
-        return strings[data] if data < len(strings) else ""
+        return strings[data] if 0 <= data < len(strings) else ""
     if data_type == TYPE_INT_BOOL:
         return "true" if data != 0 else "false"
     if data_type == TYPE_INT_HEX:
@@ -104,6 +107,38 @@ def _resolve_typed(strings: List[str], raw_value: int, data_type: int, data: int
     if data_type == 0x01:  # reference
         return f"@ref/0x{data:08x}"
     return f"@typed/0x{data_type:02x}:{data}"
+
+
+def _resolve_typed(strings: List[str], raw_value: int, data_type: int, data: int) -> str:
+    raw_str = _resolve_raw_string(strings, raw_value)
+    if raw_str is not None:
+        return raw_str
+    return _resolve_data_type(strings, data_type, data)
+
+
+def _parse_attributes(
+    data: bytes, abase: int, attr_count: int, attr_size: int, strings: List[str]
+) -> Dict[str, str]:
+    attrs: Dict[str, str] = {}
+    for i in range(attr_count):
+        aoff = abase + i * attr_size
+        if aoff + 20 > len(data):
+            break
+        (_ns, aname_idx, raw_value, _tsize, _tres0, dtype, ddata) = struct.unpack_from(
+            "<IIIHBBI", data, aoff
+        )
+        key = strings[aname_idx] if 0 <= aname_idx < len(strings) else f"attr{aname_idx}"
+        attrs[key] = _resolve_typed(strings, raw_value, dtype, ddata)
+    return attrs
+
+
+def _parse_element(data: bytes, pos: int, header_size: int, strings: List[str]) -> Element:
+    body = pos + header_size
+    (_ns, name_idx) = struct.unpack_from("<II", data, body)
+    (attr_start, attr_size, attr_count) = struct.unpack_from("<HHH", data, body + 8)
+    name = strings[name_idx] if 0 <= name_idx < len(strings) else "?"
+    attrs = _parse_attributes(data, body + attr_start, attr_count, attr_size, strings)
+    return Element(name=name, attrs=attrs)
 
 
 def parse(data: bytes) -> AxmlDocument:
@@ -116,31 +151,12 @@ def parse(data: bytes) -> AxmlDocument:
         chunk_type, header_size, chunk_size = struct.unpack_from("<HHI", data, pos)
         if chunk_size < 8 or pos + chunk_size > len(data):
             break
-        if chunk_type == 0x0003:          # RES_XML_TYPE document wrapper
-            pos += header_size            # skip via header only; children follow
+        if chunk_type == 0x0003:  # RES_XML_TYPE document wrapper
+            pos += header_size
             continue
         if chunk_type == RES_STRING_POOL_TYPE:
             strings = _parse_string_pool(data, pos)
         elif chunk_type == RES_XML_START_ELEMENT:
-            # ResXMLTree_node: [chunk hdr 8][line u32][comment u32]
-            # attrExt starts at pos+header_size:
-            #   ns u32 | name u32 | attributeStart u16 | attributeSize u16
-            #   | attributeCount u16 | idIndex/classIndex/styleIndex u16 x3
-            # attributes begin at (pos + header_size + attributeStart)
-            body = pos + header_size
-            (_ns, name_idx) = struct.unpack_from("<II", data, body)
-            (attr_start, attr_size, attr_count) = struct.unpack_from("<HHH", data, body + 8)
-            name = strings[name_idx] if name_idx < len(strings) else "?"
-            el = Element(name=name)
-            abase = body + attr_start
-            for i in range(attr_count):
-                aoff = abase + i * attr_size
-                if aoff + 20 > len(data):
-                    break
-                (_ns, aname_idx, raw_value, _tsize, _tres0, dtype, ddata) = \
-                    struct.unpack_from("<IIIHBBI", data, aoff)
-                key = strings[aname_idx] if aname_idx < len(strings) else f"attr{aname_idx}"
-                el.attrs[key] = _resolve_typed(strings, raw_value, dtype, ddata)
-            doc.elements.append(el)
+            doc.elements.append(_parse_element(data, pos, header_size, strings))
         pos += chunk_size
     return doc

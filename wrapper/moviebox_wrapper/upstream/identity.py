@@ -7,13 +7,20 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import threading
 import time
 import uuid
+from pathlib import Path
 from typing import Any, Dict
 
+logger = logging.getLogger(__name__)
 
-from pathlib import Path
+
+def _write_json(file_path: Path, data: dict) -> None:
+    parent = file_path.parent
+    parent.mkdir(parents=True, exist_ok=True)
+    file_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
 
 
 class DeviceIdentity:
@@ -28,11 +35,10 @@ class DeviceIdentity:
         if self.path.exists():
             try:
                 return json.loads(self.path.read_text(encoding="utf-8"))
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Failed to read device identity from %s: %s", self.path, exc)
         data = {"device_id": uuid.uuid4().hex, "first_seen": int(time.time())}
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+        _write_json(self.path, data)
         return data
 
     @property
@@ -56,14 +62,13 @@ class DeviceIdentity:
                 "userType": payload.get("userType"),
                 "harvested_at": int(time.time()),
             }
-            self.path.parent.mkdir(parents=True, exist_ok=True)
-            self.path.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
+            _write_json(self.path, self._data)
 
     def clear_session(self) -> None:
         with self._lock:
             self._data.pop("anon_session", None)
             if self.path.exists():
-                self.path.write_text(json.dumps(self._data, indent=2), encoding="utf-8")
+                _write_json(self.path, self._data)
 
     def client_token(self) -> str:
         """com.transsion.baselib.net.f / wg.a: ts + ',' + md5(reverse(ts))."""

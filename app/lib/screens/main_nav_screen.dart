@@ -111,15 +111,21 @@ class _MainNavScreenState extends State<MainNavScreen> {
             ? Row(
                 children: [
                   // ── Left Navigation Rail ─────────────────────────────────────────
-                  _buildLeftNavRail(),
+                  FocusTraversalGroup(
+                    policy: OrderedTraversalPolicy(),
+                    child: _buildLeftNavRail(),
+                  ),
 
                   // ── Main Content Area with 10-foot Safe Margin ───────────────────
                   Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 16.0),
-                      child: IndexedStack(
-                        index: safeIndex,
-                        children: activeScreens,
+                    child: FocusTraversalGroup(
+                      policy: ReadingOrderTraversalPolicy(),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16.0),
+                        child: IndexedStack(
+                          index: safeIndex,
+                          children: activeScreens,
+                        ),
                       ),
                     ),
                   ),

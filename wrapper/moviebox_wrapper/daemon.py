@@ -1,13 +1,19 @@
 """Daemon lifecycle: up / down / status with pidfile + health wait."""
 from __future__ import annotations
 
+import json
+import logging
 import os
 import signal
 import subprocess
 import sys
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any, Tuple
+
+logger = logging.getLogger(__name__)
 
 
 def _pidfile() -> Path:
@@ -31,22 +37,29 @@ def get_pid() -> int | None:
         return None
     try:
         return int(p.read_text().strip())
-    except Exception:
+    except (ValueError, OSError) as exc:
+        logger.debug("Failed to read pidfile %s: %s", p, exc)
         return None
+
+
+def _check_health_url(url: str) -> bool:
+    try:
+        with urllib.request.urlopen(url, timeout=2) as r:
+            return bool(r.status == 200)
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        logger.debug("Health probe to %s failed: %s", url, exc)
+        return False
 
 
 def _health(timeout: float = 20.0) -> bool:
     deadline = time.time() + timeout
-    port = __import__("moviebox_wrapper.config", fromlist=["settings"]).settings() \
-        .get("server.port", 8399)
+    from .config import settings
+    port = settings().get("server.port", 8399)
     url = f"http://127.0.0.1:{int(port)}/health"
     while time.time() < deadline:
-        try:
-            with urllib.request.urlopen(url, timeout=2) as r:
-                if r.status == 200:
-                    return True
-        except Exception:
-            time.sleep(0.4)
+        if _check_health_url(url):
+            return True
+        time.sleep(0.4)
     return False
 
 
@@ -55,8 +68,11 @@ def up(foreground_check: bool = True) -> dict:
     if pid and is_running(pid):
         return {"status": "already-running", "pid": pid}
     root = Path(__file__).resolve().parent.parent
-    log = (root / "logs").mkdir(exist_ok=True) or (root / "logs" / "server.log")
-    cfg = __import__("moviebox_wrapper.config", fromlist=["settings"]).settings()
+    log_dir = root / "logs"
+    log_dir.mkdir(exist_ok=True)
+    log = log_dir / "server.log"
+    from .config import settings
+    cfg = settings()
     cfg_port = cfg.get("server.port", 8399)
     cfg_host = cfg.get("server.host", "0.0.0.0")
     proc = subprocess.Popen(
@@ -91,10 +107,21 @@ def down() -> dict:
     else:
         try:
             os.killpg(os.getpgid(pid), signal.SIGKILL)
-        except Exception:
-            pass
+        except (ProcessLookupError, PermissionError, OSError) as exc:
+            logger.debug("Failed to SIGKILL process group %s: %s", pid, exc)
     _pidfile().unlink(missing_ok=True)
     return {"status": "stopped", "pid": pid}
+
+
+def _query_health_endpoint(port: int) -> Tuple[bool, Any]:
+    url = f"http://127.0.0.1:{int(port)}/health"
+    try:
+        with urllib.request.urlopen(url, timeout=3) as r:
+            body = json.loads(r.read())
+            return bool(body.get("ok")), body.get("wrapper_state")
+    except (urllib.error.URLError, OSError, json.JSONDecodeError, TimeoutError) as exc:
+        logger.debug("Status health check failed on %s: %s", url, exc)
+        return False, None
 
 
 def status() -> dict:
@@ -103,16 +130,8 @@ def status() -> dict:
     healthy = False
     state = None
     if running:
-        try:
-            import json as _j
-            port = __import__("moviebox_wrapper.config",
-                              fromlist=["settings"]).settings().get("server.port", 8399)
-            with urllib.request.urlopen(
-                    f"http://127.0.0.1:{int(port)}/health", timeout=3) as r:
-                body = _j.loads(r.read())
-                healthy = bool(body.get("ok"))
-                state = body.get("wrapper_state")
-        except Exception:
-            pass
+        from .config import settings
+        port = settings().get("server.port", 8399)
+        healthy, state = _query_health_endpoint(port)
     return {"running": running, "pid": pid, "healthy": healthy,
             "wrapper_state": state}

@@ -8,11 +8,14 @@ import base64
 import hashlib
 import hmac
 import json
+import logging
 import time
 import urllib.parse
 import uuid
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 import requests
+
+logger = logging.getLogger(__name__)
 
 # Secrets & Constants from APK
 GATEWAY_SECRET_ONLINE = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O"
@@ -58,6 +61,17 @@ def generate_client_info(device_id: str) -> str:
         "sp_code": "0"
     }
     return json.dumps(info, separators=(",", ":"))
+
+
+def _prepare_body(json_data: Optional[Dict[str, Any]]) -> Tuple[Optional[bytes], Dict[str, str]]:
+    if json_data is None:
+        return None, {}
+    body_bytes = json.dumps(json_data, separators=(",", ":")).encode("utf-8")
+    headers = {
+        "content-type": "application/json",
+        "content-length": str(len(body_bytes)),
+    }
+    return body_bytes, headers
 
 
 class MovieBoxSigner:
@@ -132,26 +146,26 @@ class MovieBoxClient:
         self.user_id: Optional[str] = None
 
     def _bootstrap_session(self) -> None:
-        """Bootstraps anonymous session token via search-suggest endpoint."""
+        """Bootstraps anonymous session token via visitor-login, falling back to search-suggest."""
+        try:
+            resp = self._request("POST", "/wefeed-mobile-bff/user-api/visitor-login", json_data={"deviceModel": "Pixel 8 Pro"})
+            if resp.status_code == 200:
+                data = resp.json().get("data", {})
+                if data.get("token"):
+                    self.user_token = data["token"]
+                if data.get("userId"):
+                    self.user_id = str(data["userId"])
+                if self.user_token:
+                    return
+        except Exception as exc:
+            logger.debug("visitor-login bootstrap failed, falling back to search-suggest: %s", exc)
+
         try:
             self._request("GET", "/wefeed-mobile-bff/subject-api/search-suggest", params={"q": "a"})
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("Failed to bootstrap session: %s", exc)
 
-    def _request(
-        self,
-        method: str,
-        path: str,
-        params: Optional[Dict[str, Any]] = None,
-        json_data: Optional[Dict[str, Any]] = None,
-        headers: Optional[Dict[str, str]] = None
-    ) -> requests.Response:
-        if not self.user_token and path != "/wefeed-mobile-bff/subject-api/search-suggest":
-            self._bootstrap_session()
-
-        url = f"{self.base_url}{path}"
-        
-        # Complete headers matching app's OkHttp Interceptor stack
+    def _build_default_headers(self) -> Dict[str, str]:
         client_token = generate_client_token()
         client_info = generate_client_info(self.device_id)
 
@@ -160,6 +174,9 @@ class MovieBoxClient:
             "User-Agent": f"MovieBox/{APP_VERSION} (Android 14; Pixel 8 Pro)",
             "X-Client-Info": client_info,
             "X-Client-Status": "1",
+            "X-Play-Mode": "2",
+            "X-M-Version": APP_VERSION,
+            "Referer": f"{self.base_url}/",
             "X-Client-Token": client_token,
             "x-client-token": client_token,
             "token": client_token,
@@ -174,48 +191,61 @@ class MovieBoxClient:
             req_headers.pop("token", None)
             req_headers["Authorization"] = f"Bearer {self.user_token}"
 
+        return req_headers
+
+    def _harvest_user_token(self, resp: requests.Response) -> None:
+        x_user = resp.headers.get("x-user")
+        if not x_user:
+            return
+        try:
+            user_obj = json.loads(x_user)
+            if user_obj.get("token"):
+                self.user_token = user_obj["token"]
+            if user_obj.get("userId"):
+                self.user_id = str(user_obj["userId"])
+        except (json.JSONDecodeError, KeyError, TypeError) as exc:
+            logger.debug("Failed to harvest user token: %s", exc)
+
+    def _request(
+        self,
+        method: str,
+        path: str,
+        params: Optional[Dict[str, Any]] = None,
+        json_data: Optional[Dict[str, Any]] = None,
+        headers: Optional[Dict[str, str]] = None
+    ) -> requests.Response:
+        if not self.user_token and path not in (
+            "/wefeed-mobile-bff/subject-api/search-suggest",
+            "/wefeed-mobile-bff/user-api/visitor-login",
+        ):
+            self._bootstrap_session()
+
+        req_headers = self._build_default_headers()
         if headers:
             req_headers.update(headers)
 
-        body_bytes = None
-        if json_data is not None:
-            req_headers["content-type"] = "application/json"
-            body_bytes = json.dumps(json_data, separators=(",", ":")).encode("utf-8")
-            req_headers["content-length"] = str(len(body_bytes))
+        body_bytes, body_headers = _prepare_body(json_data)
+        req_headers.update(body_headers)
 
         query_str = urllib.parse.urlencode(params) if params else ""
-
-        # Sign request with x-tr-signature
-        sig = self.signer.sign(
+        req_headers["x-tr-signature"] = self.signer.sign(
             method=method,
             path=path,
             query=query_str,
             headers=req_headers,
             body=body_bytes
         )
-        req_headers["x-tr-signature"] = sig
 
         resp = self.session.request(
             method=method,
-            url=url,
+            url=f"{self.base_url}{path}",
             params=params,
             data=body_bytes,
             headers=req_headers,
             timeout=15
         )
 
-        # Harvest X-User token
-        x_user = resp.headers.get("x-user")
-        if x_user:
-            try:
-                user_obj = json.loads(x_user)
-                if user_obj.get("token"):
-                    self.user_token = user_obj["token"]
-                if user_obj.get("userId"):
-                    self.user_id = str(user_obj["userId"])
-            except Exception:
-                pass
-
+        self._harvest_user_token(resp)
         return resp
 
     # ==================== Core Media Endpoints ====================

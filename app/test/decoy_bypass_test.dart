@@ -124,6 +124,6 @@ void main() {
         expect(MovieBoxApi.isDecoyUrl(s.url), isFalse);
         expect(MovieBoxApi.isValidMediaUrl(s.url), isTrue);
       }
-    });
+    }, tags: 'live');
   });
 }

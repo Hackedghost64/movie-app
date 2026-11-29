@@ -38,7 +38,7 @@ jobs:
 
       - name: Run Flutter tests
         working-directory: app
-        run: flutter test --no-pub
+        run: flutter test --no-pub --exclude-tags live
 
       - name: Build Release APK
         working-directory: app

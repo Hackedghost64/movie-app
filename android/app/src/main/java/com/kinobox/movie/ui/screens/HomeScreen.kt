@@ -56,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
+import com.kinobox.movie.data.KinoRecommender
 import com.kinobox.movie.data.KinoRepository
 import com.kinobox.movie.data.api.HomeSection
 import com.kinobox.movie.data.api.SubjectItem
@@ -114,19 +115,19 @@ fun HomeScreen(
                 buildHeroItems(feed?.hero, rawSections, watchlist, activeFilter)
             }
             val heroIds = remember(heroItems) { heroItems.map { it.subjectId }.toSet() }
-            val filteredSections = remember(rawSections, activeFilter, heroIds) {
-                curateHomeSections(rawSections, activeFilter, heroIds)
+            val filteredSections = remember(rawSections, activeFilter, heroIds, continueWatching, watchlist) {
+                curateHomeSections(rawSections, activeFilter, heroIds, continueWatching, watchlist)
             }
             val filteredContinueWatching = remember(continueWatching, activeFilter) {
-                when (activeFilter) {
-                    "FILMS" -> continueWatching.filter {
-                        it.subjectType != 2 && it.subjectType != 7 && it.season == 0 && it.episode == 0
+                continueWatching
+                    .filter { KinoRecommender.shouldShowInContinueWatching(it) }
+                    .filter {
+                        when (activeFilter) {
+                            "FILMS" -> it.subjectType != 2 && it.subjectType != 7 && it.season == 0 && it.episode == 0
+                            "SERIES" -> it.subjectType == 2 || it.subjectType == 7 || it.season > 0 || it.episode > 0
+                            else -> true
+                        }
                     }
-                    "SERIES" -> continueWatching.filter {
-                        it.subjectType == 2 || it.subjectType == 7 || it.season > 0 || it.episode > 0
-                    }
-                    else -> continueWatching
-                }
             }
             val hasFeedContent = heroItems.isNotEmpty() || filteredSections.isNotEmpty() || watchlist.isNotEmpty()
 
@@ -355,22 +356,33 @@ fun HomeScreen(
 
                 items(filteredSections, key = { it.title }) { section ->
                     val useWideCards = section.title == "Binge-Worthy Series" || section.title == "Popular Series"
+                    val isTopTen = section.title.startsWith("Top 10")
                     SectionHeader(title = section.title)
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 12.dp),
                         horizontalArrangement = Arrangement.spacedBy(if (useWideCards) 8.dp else 6.dp)
                     ) {
-                        items(section.items, key = { "${section.title}_${it.subjectId}" }) { subject ->
-                            if (useWideCards) {
-                                LandscapeBackdropCard(
-                                    item = subject,
-                                    onClick = { onOpenDetail(subject.subjectId) }
+                        if (isTopTen) {
+                            items(section.items.size, key = { idx -> "${section.title}_${section.items[idx].subjectId}" }) { idx ->
+                                RankedPosterCard(
+                                    rank = idx + 1,
+                                    item = section.items[idx],
+                                    onClick = { onOpenDetail(section.items[idx].subjectId) }
                                 )
-                            } else {
-                                CinemaPosterCard(
-                                    item = subject,
-                                    onClick = { onOpenDetail(subject.subjectId) }
-                                )
+                            }
+                        } else {
+                            items(section.items, key = { "${section.title}_${it.subjectId}" }) { subject ->
+                                if (useWideCards) {
+                                    LandscapeBackdropCard(
+                                        item = subject,
+                                        onClick = { onOpenDetail(subject.subjectId) }
+                                    )
+                                } else {
+                                    CinemaPosterCard(
+                                        item = subject,
+                                        onClick = { onOpenDetail(subject.subjectId) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -605,6 +617,49 @@ private fun ContinueWatchingCard(
 }
 
 @Composable
+private fun RankedPosterCard(
+    rank: Int,
+    item: SubjectItem,
+    onClick: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .width(122.dp)
+            .height(152.dp)
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(102.dp)
+        ) {
+            CinemaPosterCard(
+                item = item,
+                onClick = onClick
+            )
+        }
+        Text(
+            text = rank.toString(),
+            color = KinoVoid,
+            fontSize = 46.sp,
+            fontWeight = FontWeight.Black,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 2.dp, bottom = 2.dp)
+        )
+        Text(
+            text = rank.toString(),
+            color = KinoGold,
+            fontSize = 44.sp,
+            fontWeight = FontWeight.Black,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(start = 3.dp, bottom = 3.dp)
+        )
+    }
+}
+
+@Composable
 private fun LandscapeBackdropCard(
     item: SubjectItem,
     onClick: () -> Unit
@@ -736,7 +791,9 @@ private fun buildHeroItems(
 private fun curateHomeSections(
     rawSections: List<HomeSection>,
     activeFilter: String,
-    heroIds: Set<String>
+    heroIds: Set<String>,
+    watchHistory: List<WatchProgressEntity>,
+    watchlist: List<com.kinobox.movie.data.local.WatchlistEntity>
 ): List<HomeSection> {
     if (activeFilter == "MY_LIST") return emptyList()
 
@@ -766,12 +823,30 @@ private fun curateHomeSections(
         return keywords.any { g.contains(it) }
     }
 
+    val scopedPool = when (activeFilter) {
+        "FILMS" -> cleanPool.filter { !it.isSeries }
+        "SERIES" -> cleanPool.filter { it.isSeries }
+        else -> cleanPool
+    }
+
+    val personalRec = KinoRecommender.recommend(
+        candidates = scopedPool,
+        watchHistory = watchHistory,
+        watchlist = watchlist,
+        excludeIds = heroIds,
+        limit = 12
+    )
+
     return when (activeFilter) {
         "FILMS" -> {
-            val movies = cleanPool.filter { !it.isSeries }
+            val movies = scopedPool
             buildList {
-                takeUnique(movies.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }).takeIf { it.isNotEmpty() }
-                    ?.let { add(HomeSection("Top Rated Movies", it)) }
+                personalRec?.let { rec ->
+                    val fresh = takeUnique(rec.items, 12)
+                    if (fresh.isNotEmpty()) add(HomeSection(rec.sectionTitle, fresh))
+                }
+                takeUnique(movies.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }, 10).takeIf { it.isNotEmpty() }
+                    ?.let { add(HomeSection("Top 10 Movies", it)) }
                 takeUnique(movies.filter { it.hasGenre("action", "thriller", "crime", "adventure") }).takeIf { it.size >= 3 }
                     ?.let { add(HomeSection("Action & Thriller", it)) }
                 takeUnique(movies.filter { it.hasGenre("drama", "sci-fi", "comedy", "mystery", "fantasy") }).takeIf { it.size >= 3 }
@@ -782,12 +857,16 @@ private fun curateHomeSections(
             }
         }
         "SERIES" -> {
-            val series = cleanPool.filter { it.isSeries }
+            val series = scopedPool
             buildList {
-                takeUnique(series).takeIf { it.isNotEmpty() }
+                personalRec?.let { rec ->
+                    val fresh = takeUnique(rec.items, 12)
+                    if (fresh.isNotEmpty()) add(HomeSection(rec.sectionTitle, fresh))
+                }
+                takeUnique(series, 14).takeIf { it.isNotEmpty() }
                     ?.let { add(HomeSection("Popular Series", it)) }
-                takeUnique(series.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }).takeIf { it.size >= 3 }
-                    ?.let { add(HomeSection("Top Rated Series", it)) }
+                takeUnique(series.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }, 10).takeIf { it.size >= 3 }
+                    ?.let { add(HomeSection("Top 10 Series", it)) }
                 takeUnique(series.filter { it.hasGenre("crime", "drama", "thriller", "sci-fi", "mystery") }).takeIf { it.size >= 3 }
                     ?.let { add(HomeSection("Crime, Drama & Sci-Fi", it)) }
                 if (isEmpty() && series.isNotEmpty()) {
@@ -799,15 +878,18 @@ private fun curateHomeSections(
             val movies = cleanPool.filter { !it.isSeries }
             val series = cleanPool.filter { it.isSeries }
             buildList {
-                takeUnique(movies).takeIf { it.isNotEmpty() }
-                    ?.let { add(HomeSection("Trending Movies", it)) }
+                personalRec?.let { rec ->
+                    val fresh = takeUnique(rec.items, 12)
+                    if (fresh.isNotEmpty()) add(HomeSection(rec.sectionTitle, fresh))
+                }
+                takeUnique(
+                    cleanPool.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 },
+                    10
+                ).takeIf { it.size >= 5 }?.let { add(HomeSection("Top 10 Tonight", it)) }
                 takeUnique(series).takeIf { it.isNotEmpty() }
                     ?.let { add(HomeSection("Binge-Worthy Series", it)) }
-                takeUnique(
-                    cleanPool
-                        .filter { (it.rating.toDoubleOrNull() ?: 0.0) >= 7.2 }
-                        .sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
-                ).takeIf { it.size >= 4 }?.let { add(HomeSection("Critically Acclaimed", it)) }
+                takeUnique(movies).takeIf { it.isNotEmpty() }
+                    ?.let { add(HomeSection("Trending Movies", it)) }
                 takeUnique(
                     cleanPool.filter { it.hasGenre("action", "thriller", "crime", "adventure") }
                 ).takeIf { it.size >= 4 }?.let { add(HomeSection("Action & Thriller", it)) }

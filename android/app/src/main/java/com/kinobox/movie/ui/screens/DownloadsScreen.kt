@@ -67,7 +67,6 @@ fun DownloadsScreen(
 ) {
     val downloads by downloadManager.downloadsFlow.collectAsState(initial = emptyList())
     val watchlist by repository.watchlistFlow.collectAsState(initial = emptyList())
-    val isOnline by downloadManager.networkMonitor.isOnline.collectAsState()
 
     val active = downloads.filter { it.status != DownloadEntity.STATUS_COMPLETED }
     val completed = downloads.filter { it.status == DownloadEntity.STATUS_COMPLETED }
@@ -86,10 +85,6 @@ fun DownloadsScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(text = "DOWNLOADS & LIST", style = KinoTypography.titleLarge, color = KinoIvory)
-            TechBadge(
-                text = if (isOnline) "ONLINE" else "OFFLINE · PAUSED",
-                accent = if (isOnline) KinoSuccess else KinoSignal
-            )
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -152,20 +147,28 @@ fun DownloadsScreen(
                                 .background(KinoSurface)
                                 .border(0.8.dp, KinoBorder, KinoSquircleShape(12.dp))
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = "No saved titles in My List yet.",
                                 style = KinoTypography.bodySmall,
-                                color = KinoSlate
+                                color = KinoSlate,
+                                maxLines = 2,
+                                modifier = Modifier.weight(1f)
                             )
                             Button(
                                 onClick = onBrowseMovies,
                                 shape = KinoSquircleShape(8.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                                 colors = ButtonDefaults.buttonColors(containerColor = KinoGold, contentColor = KinoVoid)
                             ) {
-                                Text("Browse Trending", style = KinoTypography.labelSmall.copy(color = KinoVoid))
+                                Text(
+                                    text = "Browse",
+                                    style = KinoTypography.labelSmall.copy(color = KinoVoid),
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     } else {

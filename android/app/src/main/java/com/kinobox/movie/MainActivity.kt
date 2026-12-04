@@ -221,10 +221,11 @@ private fun KinoNavigationRoot(app: KinoApp) {
                                 onPlayOffline = { dl ->
                                     val encTitle = Uri.encode(dl.title)
                                     val encCover = Uri.encode(dl.coverUrl)
-                                    val encPath = Uri.encode(dl.localPath)
+                                    val encDlId = Uri.encode(dl.id)
+                                    val type = if (dl.season > 0 || dl.episode > 0) 2 else 1
                                     navController.navigate(
                                         "player/${dl.subjectId}?title=$encTitle&cover=$encCover" +
-                                            "&type=1&se=${dl.season}&ep=${dl.episode}&localPath=$encPath"
+                                            "&type=$type&se=${dl.season}&ep=${dl.episode}&downloadId=$encDlId"
                                     )
                                 },
                                 onOpenDetail = { id -> navController.navigate("detail/$id") },
@@ -266,7 +267,7 @@ private fun KinoNavigationRoot(app: KinoApp) {
                 }
 
                 composable(
-                    route = "player/{subjectId}?title={title}&cover={cover}&type={type}&se={se}&ep={ep}&localPath={localPath}",
+                    route = "player/{subjectId}?title={title}&cover={cover}&type={type}&se={se}&ep={ep}&downloadId={downloadId}",
                     arguments = listOf(
                         navArgument("subjectId") { type = NavType.StringType },
                         navArgument("title") { type = NavType.StringType; defaultValue = "KinoBox" },
@@ -274,7 +275,7 @@ private fun KinoNavigationRoot(app: KinoApp) {
                         navArgument("type") { type = NavType.IntType; defaultValue = 1 },
                         navArgument("se") { type = NavType.IntType; defaultValue = 0 },
                         navArgument("ep") { type = NavType.IntType; defaultValue = 0 },
-                        navArgument("localPath") { type = NavType.StringType; defaultValue = "" }
+                        navArgument("downloadId") { type = NavType.StringType; defaultValue = "" }
                     )
                 ) { entry ->
                     val args = entry.arguments!!
@@ -285,9 +286,10 @@ private fun KinoNavigationRoot(app: KinoApp) {
                         subjectType = args.getInt("type", 1),
                         season = args.getInt("se", 0),
                         episode = args.getInt("ep", 0),
-                        localFilePath = Uri.decode(args.getString("localPath").orEmpty()).takeIf { it.isNotBlank() },
+                        downloadId = Uri.decode(args.getString("downloadId").orEmpty()).takeIf { it.isNotBlank() },
                         api = app.api,
                         watchProgressDao = app.database.watchProgressDao(),
+                        downloadDao = app.database.downloadDao(),
                         onBack = { navController.popBackStack() }
                     )
                 }

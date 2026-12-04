@@ -58,6 +58,8 @@ import com.kinobox.movie.data.api.KinoErrorCode
 import com.kinobox.movie.data.api.KinoException
 import com.kinobox.movie.data.api.MovieBoxApi
 import com.kinobox.movie.data.api.MovieBoxConstants
+import com.kinobox.movie.data.local.DownloadDao
+import com.kinobox.movie.data.local.DownloadEntity
 import com.kinobox.movie.data.local.WatchProgressDao
 import com.kinobox.movie.data.local.WatchProgressEntity
 import com.kinobox.movie.ui.components.TechBadge
@@ -72,6 +74,8 @@ import com.kinobox.movie.ui.theme.KinoTechMono
 import com.kinobox.movie.ui.theme.KinoTimerMono
 import com.kinobox.movie.ui.theme.KinoTypography
 import com.kinobox.movie.ui.theme.KinoVoid
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -85,9 +89,10 @@ fun PlayerScreen(
     subjectType: Int,
     season: Int,
     episode: Int,
-    localFilePath: String?,
+    downloadId: String? = null,
     api: MovieBoxApi,
     watchProgressDao: WatchProgressDao,
+    downloadDao: DownloadDao,
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
@@ -97,7 +102,7 @@ fun PlayerScreen(
     }
 
     var streamUrl by remember { mutableStateOf<String?>(null) }
-    var resolutionLabel by remember { mutableStateOf(if (localFilePath != null) "OFFLINE" else "STREAM") }
+    var resolutionLabel by remember { mutableStateOf(if (!downloadId.isNullOrBlank()) "OFFLINE" else "STREAM") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
     var showControls by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
@@ -111,15 +116,53 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(subjectId, season, episode, localFilePath) {
+    fun persistProgress(pos: Long, dur: Long) {
+        if (pos <= 0L) return
+        CoroutineScope(Dispatchers.IO).launch {
+            watchProgressDao.upsert(
+                WatchProgressEntity(
+                    key = progressKey,
+                    subjectId = subjectId,
+                    title = title,
+                    coverUrl = coverUrl,
+                    subjectType = subjectType,
+                    season = season,
+                    episode = episode,
+                    positionMs = pos,
+                    durationMs = dur.coerceAtLeast(pos)
+                )
+            )
+        }
+    }
+
+    LaunchedEffect(subjectId, season, episode, downloadId) {
         val saved = watchProgressDao.getByKey(progressKey)
         val resumeMs = saved?.positionMs ?: 0L
         var streamCookie: String? = null
+        var offlineFile: File? = null
 
-        val resolvedUrl = if (!localFilePath.isNullOrBlank() && File(localFilePath).exists()) {
-            Uri.fromFile(File(localFilePath)).toString()
+        val lookupId = downloadId?.takeIf { it.isNotBlank() } ?: DownloadEntity.makeId(subjectId, season, episode)
+        val dlEntity = downloadDao.getById(lookupId)
+        if (dlEntity != null && dlEntity.status == DownloadEntity.STATUS_COMPLETED) {
+            val candidate = File(dlEntity.localPath)
+            if (candidate.exists() && candidate.length() > 0L) {
+                offlineFile = candidate
+                resolutionLabel = dlEntity.resolution.ifBlank { "OFFLINE" }
+            }
+        }
+
+        if (offlineFile != null) {
+            val fileUri = Uri.fromFile(offlineFile)
+            streamUrl = fileUri.toString()
+            exoPlayer.setMediaItem(MediaItem.fromUri(fileUri))
+            exoPlayer.prepare()
+            if (resumeMs > 0L) {
+                exoPlayer.seekTo(resumeMs)
+            }
+        } else if (!downloadId.isNullOrBlank()) {
+            errorMsg = "${KinoErrorCode.ERR_STORAGE_IO.code}: Offline file not found on disk"
         } else {
-            try {
+            val resolvedUrl = try {
                 val playInfo = api.getPlayInfo(subjectId, season, episode)
                 val best = playInfo.streams.firstOrNull()
                 if (best != null) {
@@ -137,29 +180,28 @@ fun PlayerScreen(
                 errorMsg = "${KinoErrorCode.ERR_API_HTTP.code}: ${e.message ?: "Failed to load stream"}"
                 null
             }
-        }
 
-        if (resolvedUrl != null) {
-            streamUrl = resolvedUrl
-            // Never send Referer to bcdn.hakunaymatata.com (triggers HTTP 429 CDN block)
-            val headers = mutableMapOf(
-                "User-Agent" to MovieBoxConstants.USER_AGENT
-            )
-            if (!streamCookie.isNullOrBlank()) {
-                headers["Cookie"] = streamCookie
-            }
-            val httpFactory = DefaultHttpDataSource.Factory()
-                .setAllowCrossProtocolRedirects(true)
-                .setConnectTimeoutMs(15000)
-                .setReadTimeoutMs(20000)
-                .setDefaultRequestProperties(headers)
-            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-            val mediaSource = DefaultMediaSourceFactory(dataSourceFactory)
-                .createMediaSource(MediaItem.fromUri(resolvedUrl))
-            exoPlayer.setMediaSource(mediaSource)
-            exoPlayer.prepare()
-            if (resumeMs > 0L) {
-                exoPlayer.seekTo(resumeMs)
+            if (resolvedUrl != null) {
+                streamUrl = resolvedUrl
+                val headers = mutableMapOf(
+                    "User-Agent" to MovieBoxConstants.USER_AGENT
+                )
+                if (!streamCookie.isNullOrBlank()) {
+                    headers["Cookie"] = streamCookie
+                }
+                val httpFactory = DefaultHttpDataSource.Factory()
+                    .setAllowCrossProtocolRedirects(true)
+                    .setConnectTimeoutMs(15000)
+                    .setReadTimeoutMs(20000)
+                    .setDefaultRequestProperties(headers)
+                val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+                val mediaSource = DefaultMediaSourceFactory(dataSourceFactory)
+                    .createMediaSource(MediaItem.fromUri(resolvedUrl))
+                exoPlayer.setMediaSource(mediaSource)
+                exoPlayer.prepare()
+                if (resumeMs > 0L) {
+                    exoPlayer.seekTo(resumeMs)
+                }
             }
         }
     }
@@ -169,22 +211,10 @@ fun PlayerScreen(
             positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             isPlaying = exoPlayer.isPlaying
-            if (positionMs > 0L && durationMs > 0L) {
-                watchProgressDao.upsert(
-                    WatchProgressEntity(
-                        key = progressKey,
-                        subjectId = subjectId,
-                        title = title,
-                        coverUrl = coverUrl,
-                        subjectType = subjectType,
-                        season = season,
-                        episode = episode,
-                        positionMs = positionMs,
-                        durationMs = durationMs
-                    )
-                )
+            if (positionMs > 0L) {
+                persistProgress(positionMs, durationMs)
             }
-            delay(3000L)
+            delay(2000L)
         }
     }
 
@@ -192,6 +222,12 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+                if (!playing) {
+                    persistProgress(
+                        exoPlayer.currentPosition.coerceAtLeast(0L),
+                        exoPlayer.duration.coerceAtLeast(0L)
+                    )
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -222,23 +258,7 @@ fun PlayerScreen(
         onDispose {
             val pos = exoPlayer.currentPosition.coerceAtLeast(0L)
             val dur = exoPlayer.duration.coerceAtLeast(0L)
-            if (pos > 0L) {
-                scope.launch {
-                    watchProgressDao.upsert(
-                        WatchProgressEntity(
-                            key = progressKey,
-                            subjectId = subjectId,
-                            title = title,
-                            coverUrl = coverUrl,
-                            subjectType = subjectType,
-                            season = season,
-                            episode = episode,
-                            positionMs = pos,
-                            durationMs = dur
-                        )
-                    )
-                }
-            }
+            persistProgress(pos, dur)
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }

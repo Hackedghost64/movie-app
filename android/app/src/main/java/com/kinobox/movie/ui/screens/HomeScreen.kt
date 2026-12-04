@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.kinobox.movie.data.KinoRepository
+import com.kinobox.movie.data.api.HomeSection
 import com.kinobox.movie.data.api.SubjectItem
 import com.kinobox.movie.data.local.WatchProgressDao
 import com.kinobox.movie.data.local.WatchProgressEntity
@@ -108,17 +109,17 @@ fun HomeScreen(
         } else {
             val rawSections = feed?.sections.orEmpty()
             val filteredSections = remember(rawSections, activeFilter) {
+                curateHomeSections(rawSections, activeFilter)
+            }
+            val filteredContinueWatching = remember(continueWatching, activeFilter) {
                 when (activeFilter) {
-                    "FILMS" -> rawSections.mapNotNull { sec ->
-                        val items = sec.items.filter { !it.isSeries }
-                        if (items.isEmpty()) null else sec.copy(items = items)
+                    "FILMS" -> continueWatching.filter {
+                        it.subjectType != 2 && it.subjectType != 7 && it.season == 0 && it.episode == 0
                     }
-                    "SERIES" -> rawSections.mapNotNull { sec ->
-                        val items = sec.items.filter { it.isSeries }
-                        if (items.isEmpty()) null else sec.copy(items = items)
+                    "SERIES" -> continueWatching.filter {
+                        it.subjectType == 2 || it.subjectType == 7 || it.season > 0 || it.episode > 0
                     }
-                    "MY_LIST" -> emptyList()
-                    else -> rawSections
+                    else -> continueWatching
                 }
             }
             val heroItem = remember(feed, activeFilter, watchlist) {
@@ -160,11 +161,38 @@ fun HomeScreen(
                                     letterSpacing = 2.sp
                                 )
                             }
-                            Text(
-                                text = "STREAM · SAVE",
-                                style = KinoTechMono,
-                                color = KinoSlate
-                            )
+                            val surprisePool = remember(filteredSections, rawSections) {
+                                val pool = filteredSections.flatMap { it.items }.ifEmpty { rawSections.flatMap { it.items } }
+                                val highRated = pool.filter { (it.rating.toDoubleOrNull() ?: 0.0) >= 6.8 }
+                                (if (highRated.isNotEmpty()) highRated else pool).distinctBy { it.subjectId }
+                            }
+                            if (surprisePool.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier
+                                        .clip(KinoSquircleShape(10.dp))
+                                        .background(KinoGold.copy(alpha = 0.14f))
+                                        .border(0.8.dp, KinoGold.copy(alpha = 0.55f), KinoSquircleShape(10.dp))
+                                        .clickable {
+                                            val pick = surprisePool.random()
+                                            onOpenDetail(pick.subjectId)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "✦ SURPRISE ME",
+                                        style = KinoTechMono.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                        color = KinoGold
+                                    )
+                                }
+                            } else {
+                                Text(
+                                    text = "STREAM · SAVE",
+                                    style = KinoTechMono,
+                                    color = KinoSlate
+                                )
+                            }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -297,14 +325,14 @@ fun HomeScreen(
                     }
                 }
 
-                if (continueWatching.isNotEmpty() && activeFilter != "MY_LIST") {
+                if (filteredContinueWatching.isNotEmpty() && activeFilter != "MY_LIST") {
                     item(key = "continue_row") {
                         SectionHeader(title = "Continue Watching")
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            items(continueWatching, key = { "cw_${it.key}" }) { progress ->
+                            items(filteredContinueWatching, key = { "cw_${it.key}" }) { progress ->
                                 ContinueWatchingCard(
                                     item = progress,
                                     onClick = { onResumePlayback(progress) }
@@ -494,10 +522,10 @@ private fun ContinueWatchingCard(
                     .fillMaxSize()
                     .background(KinoVoid.copy(alpha = 0.25f))
             )
-            val badge = if (item.season > 0 || item.episode > 0) {
-                "S%02d·E%02d".format(item.season, item.episode)
-            } else {
-                "RESUME"
+            val badge = when {
+                item.season > 0 || item.episode > 0 -> "S%02d·E%02d".format(item.season, item.episode)
+                item.subjectType == 2 || item.subjectType == 7 -> "SERIES"
+                else -> "FILM"
             }
             TechBadge(
                 text = badge,
@@ -507,8 +535,13 @@ private fun ContinueWatchingCard(
                     .align(Alignment.TopStart)
                     .padding(5.dp)
             )
+            val timeLabel = if (item.durationMs > 0L) {
+                "${formatDurationMs(item.positionMs)} / ${formatDurationMs(item.durationMs)}"
+            } else {
+                formatDurationMs(item.positionMs)
+            }
             TechBadge(
-                text = formatDurationMs(item.positionMs),
+                text = timeLabel,
                 accent = KinoIvory,
                 background = KinoVoid.copy(alpha = 0.84f),
                 modifier = Modifier
@@ -532,5 +565,83 @@ private fun ContinueWatchingCard(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
         )
+    }
+}
+
+private val NOISE_SECTION_KEYWORDS = listOf(
+    "spotlight",
+    "short tv",
+    "short drama",
+    "free premium",
+    "watch on tv",
+    "get free",
+    "promo"
+)
+
+private fun curateHomeSections(
+    rawSections: List<HomeSection>,
+    activeFilter: String
+): List<HomeSection> {
+    if (activeFilter == "MY_LIST") return emptyList()
+
+    val cleanSections = rawSections.filter { sec ->
+        val lower = sec.title.lowercase()
+        sec.items.isNotEmpty() && NOISE_SECTION_KEYWORDS.none { lower.contains(it) }
+    }
+
+    val seen = HashSet<String>()
+
+    return when (activeFilter) {
+        "FILMS" -> {
+            val result = mutableListOf<HomeSection>()
+            for (sec in cleanSections) {
+                val movies = sec.items.filter { !it.isSeries && seen.add(it.subjectId) }
+                if (movies.size >= 3) {
+                    result += sec.copy(items = movies.take(18))
+                }
+                if (result.size >= 4) break
+            }
+            if (result.isEmpty()) {
+                val allMovies = cleanSections.flatMap { it.items }.filter { !it.isSeries }.distinctBy { it.subjectId }
+                if (allMovies.isNotEmpty()) listOf(HomeSection("Top Movies", allMovies.take(18))) else emptyList()
+            } else result
+        }
+        "SERIES" -> {
+            val result = mutableListOf<HomeSection>()
+            for (sec in cleanSections) {
+                val series = sec.items.filter { it.isSeries && seen.add(it.subjectId) }
+                if (series.size >= 3) {
+                    result += sec.copy(items = series.take(18))
+                }
+                if (result.size >= 4) break
+            }
+            if (result.isEmpty()) {
+                val allSeries = cleanSections.flatMap { it.items }.filter { it.isSeries }.distinctBy { it.subjectId }
+                if (allSeries.isNotEmpty()) listOf(HomeSection("Popular Series", allSeries.take(18))) else emptyList()
+            } else result
+        }
+        else -> {
+            val allUnique = cleanSections.flatMap { it.items }.distinctBy { it.subjectId }
+            val topMovies = allUnique.filter { !it.isSeries }.take(16)
+            val popularSeries = allUnique.filter { it.isSeries }.take(16)
+
+            val result = mutableListOf<HomeSection>()
+            if (topMovies.isNotEmpty()) {
+                topMovies.forEach { seen.add(it.subjectId) }
+                result += HomeSection("Top Movies", topMovies)
+            }
+            if (popularSeries.isNotEmpty()) {
+                popularSeries.forEach { seen.add(it.subjectId) }
+                result += HomeSection("Popular Series", popularSeries)
+            }
+            for (sec in cleanSections) {
+                if (result.size >= 4) break
+                val fresh = sec.items.filter { seen.add(it.subjectId) }
+                if (fresh.size >= 4) {
+                    result += sec.copy(items = fresh.take(16))
+                }
+            }
+            result
+        }
     }
 }

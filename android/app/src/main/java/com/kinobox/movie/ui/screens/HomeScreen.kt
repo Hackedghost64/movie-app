@@ -21,6 +21,8 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -108,8 +110,12 @@ fun HomeScreen(
             HomeFeedSkeleton()
         } else {
             val rawSections = feed?.sections.orEmpty()
-            val filteredSections = remember(rawSections, activeFilter) {
-                curateHomeSections(rawSections, activeFilter)
+            val heroItems = remember(feed, activeFilter, watchlist) {
+                buildHeroItems(feed?.hero, rawSections, watchlist, activeFilter)
+            }
+            val heroIds = remember(heroItems) { heroItems.map { it.subjectId }.toSet() }
+            val filteredSections = remember(rawSections, activeFilter, heroIds) {
+                curateHomeSections(rawSections, activeFilter, heroIds)
             }
             val filteredContinueWatching = remember(continueWatching, activeFilter) {
                 when (activeFilter) {
@@ -122,16 +128,7 @@ fun HomeScreen(
                     else -> continueWatching
                 }
             }
-            val heroItem = remember(feed, activeFilter, watchlist) {
-                when (activeFilter) {
-                    "FILMS" -> filteredSections.firstOrNull()?.items?.firstOrNull() ?: feed?.hero
-                    "SERIES" -> filteredSections.firstOrNull()?.items?.firstOrNull() ?: feed?.hero
-                    "MY_LIST" -> watchlist.firstOrNull()?.toSubjectItem()
-                    else -> feed?.hero ?: rawSections.firstOrNull()?.items?.firstOrNull()
-                }
-            }
-            val inWatchlist = heroItem != null && watchlist.any { it.subjectId == heroItem.subjectId }
-            val hasFeedContent = heroItem != null || filteredSections.isNotEmpty() || watchlist.isNotEmpty()
+            val hasFeedContent = heroItems.isNotEmpty() || filteredSections.isNotEmpty() || watchlist.isNotEmpty()
 
             LazyColumn(
                 state = listState,
@@ -232,20 +229,51 @@ fun HomeScreen(
                     }
                 }
 
-                // Netflix-style compact framed G2-squircle Hero Poster Card
-                if (heroItem != null) {
+                // Swipeable compact G2-squircle Hero Spotlight Pager
+                if (heroItems.isNotEmpty()) {
                     item(key = "hero_card") {
-                        NetflixFramedHeroCard(
-                            hero = heroItem,
-                            inWatchlist = inWatchlist,
-                            onOpenDetail = { onOpenDetail(heroItem.subjectId) },
-                            onPlay = { onPlayHero(heroItem) },
-                            onToggleWatchlist = {
-                                scope.launch {
-                                    repository.toggleWatchlist(heroItem, inWatchlist)
+                        val pagerState = rememberPagerState(pageCount = { heroItems.size })
+                        Column {
+                            HorizontalPager(
+                                state = pagerState,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { page ->
+                                val item = heroItems[page]
+                                val itemInWatchlist = watchlist.any { it.subjectId == item.subjectId }
+                                NetflixFramedHeroCard(
+                                    hero = item,
+                                    inWatchlist = itemInWatchlist,
+                                    onOpenDetail = { onOpenDetail(item.subjectId) },
+                                    onPlay = { onPlayHero(item) },
+                                    onToggleWatchlist = {
+                                        scope.launch {
+                                            repository.toggleWatchlist(item, itemInWatchlist)
+                                        }
+                                    }
+                                )
+                            }
+                            if (heroItems.size > 1) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    repeat(heroItems.size) { index ->
+                                        val selected = pagerState.currentPage == index
+                                        Box(
+                                            modifier = Modifier
+                                                .padding(horizontal = 3.dp)
+                                                .height(4.dp)
+                                                .width(if (selected) 18.dp else 6.dp)
+                                                .clip(KinoSquircleShape(2.dp))
+                                                .background(if (selected) KinoGold else KinoBorder)
+                                        )
+                                    }
                                 }
                             }
-                        )
+                        }
                     }
                 }
 
@@ -276,24 +304,6 @@ fun HomeScreen(
                                 Text("Retry", style = KinoTypography.labelLarge.copy(color = KinoVoid))
                             }
                         }
-                    }
-                }
-
-                if (watchlist.isNotEmpty()) {
-                    item(key = "my_list_row") {
-                        SectionHeader(title = "My List")
-                        LazyRow(
-                            contentPadding = PaddingValues(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            items(watchlist, key = { "wl_${it.subjectId}" }) { wl ->
-                                CinemaPosterCard(
-                                    item = wl.toSubjectItem(),
-                                    onClick = { onOpenDetail(wl.subjectId) }
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
 
@@ -344,19 +354,45 @@ fun HomeScreen(
                 }
 
                 items(filteredSections, key = { it.title }) { section ->
+                    val useWideCards = section.title == "Binge-Worthy Series" || section.title == "Popular Series"
                     SectionHeader(title = section.title)
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(if (useWideCards) 8.dp else 6.dp)
                     ) {
                         items(section.items, key = { "${section.title}_${it.subjectId}" }) { subject ->
-                            CinemaPosterCard(
-                                item = subject,
-                                onClick = { onOpenDetail(subject.subjectId) }
-                            )
+                            if (useWideCards) {
+                                LandscapeBackdropCard(
+                                    item = subject,
+                                    onClick = { onOpenDetail(subject.subjectId) }
+                                )
+                            } else {
+                                CinemaPosterCard(
+                                    item = subject,
+                                    onClick = { onOpenDetail(subject.subjectId) }
+                                )
+                            }
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
+                }
+
+                if (watchlist.isNotEmpty() && (activeFilter == "MY_LIST" || activeFilter == "ALL")) {
+                    item(key = "my_list_row") {
+                        SectionHeader(title = "My List")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            items(watchlist, key = { "wl_${it.subjectId}" }) { wl ->
+                                CinemaPosterCard(
+                                    item = wl.toSubjectItem(),
+                                    onClick = { onOpenDetail(wl.subjectId) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
                 }
             }
         }
@@ -568,6 +604,79 @@ private fun ContinueWatchingCard(
     }
 }
 
+@Composable
+private fun LandscapeBackdropCard(
+    item: SubjectItem,
+    onClick: () -> Unit
+) {
+    val shape = KinoSquircleShape(14.dp)
+    Box(
+        modifier = Modifier
+            .width(206.dp)
+            .height(116.dp)
+            .clip(shape)
+            .background(KinoSurface)
+            .border(0.8.dp, KinoBorder, shape)
+            .clickable(onClick = onClick)
+    ) {
+        AsyncImage(
+            model = item.backdropUrl.ifBlank { item.coverUrl },
+            contentDescription = item.title,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize()
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            Color.Transparent,
+                            KinoVoid.copy(alpha = 0.25f),
+                            KinoVoid.copy(alpha = 0.92f)
+                        )
+                    )
+                )
+        )
+        val badgeText = if (item.rating.isNotBlank()) "SERIES · ★ ${item.rating}" else "SERIES"
+        TechBadge(
+            text = badgeText,
+            accent = KinoGold,
+            background = KinoVoid.copy(alpha = 0.84f),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(6.dp)
+        )
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(horizontal = 9.dp, vertical = 7.dp)
+        ) {
+            Text(
+                text = item.title,
+                style = KinoTypography.titleSmall,
+                color = KinoIvory,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val sub = listOfNotNull(
+                item.releaseYear.takeIf { it.isNotBlank() },
+                item.genre.split(",").firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
+            ).joinToString(" · ")
+            if (sub.isNotBlank()) {
+                Text(
+                    text = sub,
+                    style = KinoTechMono.copy(fontSize = 10.sp),
+                    color = KinoSlate,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
 private val NOISE_SECTION_KEYWORDS = listOf(
     "spotlight",
     "short tv",
@@ -578,70 +687,134 @@ private val NOISE_SECTION_KEYWORDS = listOf(
     "promo"
 )
 
+private fun buildHeroItems(
+    feedHero: SubjectItem?,
+    rawSections: List<HomeSection>,
+    watchlist: List<com.kinobox.movie.data.local.WatchlistEntity>,
+    activeFilter: String
+): List<SubjectItem> {
+    if (activeFilter == "MY_LIST") {
+        return watchlist.take(5).map { it.toSubjectItem() }
+    }
+    val cleanPool = rawSections
+        .filter { sec ->
+            val lower = sec.title.lowercase()
+            sec.items.isNotEmpty() && NOISE_SECTION_KEYWORDS.none { lower.contains(it) }
+        }
+        .flatMap { it.items }
+        .distinctBy { it.subjectId }
+
+    val filteredPool = when (activeFilter) {
+        "FILMS" -> cleanPool.filter { !it.isSeries }
+        "SERIES" -> cleanPool.filter { it.isSeries }
+        else -> cleanPool
+    }
+
+    val withBackdrop = filteredPool
+        .filter { it.backdropUrl.isNotBlank() || it.coverUrl.isNotBlank() }
+        .sortedByDescending { (it.rating.toDoubleOrNull() ?: 0.0) }
+
+    val picks = mutableListOf<SubjectItem>()
+    if (feedHero != null && (activeFilter == "ALL" || (activeFilter == "FILMS" && !feedHero.isSeries) || (activeFilter == "SERIES" && feedHero.isSeries))) {
+        picks += feedHero
+    }
+    if (activeFilter == "ALL") {
+        val topMovie = withBackdrop.firstOrNull { !it.isSeries && picks.none { p -> p.subjectId == it.subjectId } }
+        val topSeries = withBackdrop.firstOrNull { it.isSeries && picks.none { p -> p.subjectId == it.subjectId } }
+        if (topMovie != null) picks += topMovie
+        if (topSeries != null) picks += topSeries
+    }
+    for (item in withBackdrop) {
+        if (picks.size >= 5) break
+        if (picks.none { it.subjectId == item.subjectId }) {
+            picks += item
+        }
+    }
+    return picks
+}
+
 private fun curateHomeSections(
     rawSections: List<HomeSection>,
-    activeFilter: String
+    activeFilter: String,
+    heroIds: Set<String>
 ): List<HomeSection> {
     if (activeFilter == "MY_LIST") return emptyList()
 
-    val cleanSections = rawSections.filter { sec ->
-        val lower = sec.title.lowercase()
-        sec.items.isNotEmpty() && NOISE_SECTION_KEYWORDS.none { lower.contains(it) }
-    }
+    val cleanPool = rawSections
+        .filter { sec ->
+            val lower = sec.title.lowercase()
+            sec.items.isNotEmpty() && NOISE_SECTION_KEYWORDS.none { lower.contains(it) }
+        }
+        .flatMap { it.items }
+        .distinctBy { it.subjectId }
+        .filter { it.subjectId !in heroIds }
 
     val seen = HashSet<String>()
+    fun takeUnique(items: List<SubjectItem>, limit: Int = 14): List<SubjectItem> {
+        val out = mutableListOf<SubjectItem>()
+        for (item in items) {
+            if (seen.add(item.subjectId)) {
+                out += item
+                if (out.size >= limit) break
+            }
+        }
+        return out
+    }
+
+    fun SubjectItem.hasGenre(vararg keywords: String): Boolean {
+        val g = genre.lowercase()
+        return keywords.any { g.contains(it) }
+    }
 
     return when (activeFilter) {
         "FILMS" -> {
-            val result = mutableListOf<HomeSection>()
-            for (sec in cleanSections) {
-                val movies = sec.items.filter { !it.isSeries && seen.add(it.subjectId) }
-                if (movies.size >= 3) {
-                    result += sec.copy(items = movies.take(18))
+            val movies = cleanPool.filter { !it.isSeries }
+            buildList {
+                takeUnique(movies.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }).takeIf { it.isNotEmpty() }
+                    ?.let { add(HomeSection("Top Rated Movies", it)) }
+                takeUnique(movies.filter { it.hasGenre("action", "thriller", "crime", "adventure") }).takeIf { it.size >= 3 }
+                    ?.let { add(HomeSection("Action & Thriller", it)) }
+                takeUnique(movies.filter { it.hasGenre("drama", "sci-fi", "comedy", "mystery", "fantasy") }).takeIf { it.size >= 3 }
+                    ?.let { add(HomeSection("Drama, Sci-Fi & More", it)) }
+                if (isEmpty() && movies.isNotEmpty()) {
+                    add(HomeSection("Movies", movies.take(16)))
                 }
-                if (result.size >= 4) break
             }
-            if (result.isEmpty()) {
-                val allMovies = cleanSections.flatMap { it.items }.filter { !it.isSeries }.distinctBy { it.subjectId }
-                if (allMovies.isNotEmpty()) listOf(HomeSection("Top Movies", allMovies.take(18))) else emptyList()
-            } else result
         }
         "SERIES" -> {
-            val result = mutableListOf<HomeSection>()
-            for (sec in cleanSections) {
-                val series = sec.items.filter { it.isSeries && seen.add(it.subjectId) }
-                if (series.size >= 3) {
-                    result += sec.copy(items = series.take(18))
+            val series = cleanPool.filter { it.isSeries }
+            buildList {
+                takeUnique(series).takeIf { it.isNotEmpty() }
+                    ?.let { add(HomeSection("Popular Series", it)) }
+                takeUnique(series.sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }).takeIf { it.size >= 3 }
+                    ?.let { add(HomeSection("Top Rated Series", it)) }
+                takeUnique(series.filter { it.hasGenre("crime", "drama", "thriller", "sci-fi", "mystery") }).takeIf { it.size >= 3 }
+                    ?.let { add(HomeSection("Crime, Drama & Sci-Fi", it)) }
+                if (isEmpty() && series.isNotEmpty()) {
+                    add(HomeSection("Series", series.take(16)))
                 }
-                if (result.size >= 4) break
             }
-            if (result.isEmpty()) {
-                val allSeries = cleanSections.flatMap { it.items }.filter { it.isSeries }.distinctBy { it.subjectId }
-                if (allSeries.isNotEmpty()) listOf(HomeSection("Popular Series", allSeries.take(18))) else emptyList()
-            } else result
         }
         else -> {
-            val allUnique = cleanSections.flatMap { it.items }.distinctBy { it.subjectId }
-            val topMovies = allUnique.filter { !it.isSeries }.take(16)
-            val popularSeries = allUnique.filter { it.isSeries }.take(16)
-
-            val result = mutableListOf<HomeSection>()
-            if (topMovies.isNotEmpty()) {
-                topMovies.forEach { seen.add(it.subjectId) }
-                result += HomeSection("Top Movies", topMovies)
+            val movies = cleanPool.filter { !it.isSeries }
+            val series = cleanPool.filter { it.isSeries }
+            buildList {
+                takeUnique(movies).takeIf { it.isNotEmpty() }
+                    ?.let { add(HomeSection("Trending Movies", it)) }
+                takeUnique(series).takeIf { it.isNotEmpty() }
+                    ?.let { add(HomeSection("Binge-Worthy Series", it)) }
+                takeUnique(
+                    cleanPool
+                        .filter { (it.rating.toDoubleOrNull() ?: 0.0) >= 7.2 }
+                        .sortedByDescending { it.rating.toDoubleOrNull() ?: 0.0 }
+                ).takeIf { it.size >= 4 }?.let { add(HomeSection("Critically Acclaimed", it)) }
+                takeUnique(
+                    cleanPool.filter { it.hasGenre("action", "thriller", "crime", "adventure") }
+                ).takeIf { it.size >= 4 }?.let { add(HomeSection("Action & Thriller", it)) }
+                takeUnique(
+                    cleanPool.filter { it.hasGenre("drama", "sci-fi", "comedy", "fantasy", "romance") }
+                ).takeIf { it.size >= 4 }?.let { add(HomeSection("Drama, Sci-Fi & More", it)) }
             }
-            if (popularSeries.isNotEmpty()) {
-                popularSeries.forEach { seen.add(it.subjectId) }
-                result += HomeSection("Popular Series", popularSeries)
-            }
-            for (sec in cleanSections) {
-                if (result.size >= 4) break
-                val fresh = sec.items.filter { seen.add(it.subjectId) }
-                if (fresh.size >= 4) {
-                    result += sec.copy(items = fresh.take(16))
-                }
-            }
-            result
         }
     }
 }

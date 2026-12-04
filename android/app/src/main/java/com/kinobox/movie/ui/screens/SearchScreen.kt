@@ -54,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.kinobox.movie.data.KinoRepository
+import com.kinobox.movie.data.api.FuzzySearch
 import com.kinobox.movie.data.api.KinoException
 import com.kinobox.movie.data.api.MovieBoxApi
 import com.kinobox.movie.data.api.SubjectItem
@@ -107,7 +108,7 @@ fun SearchScreen(
         repository.ensureSuggestionsLoaded()
     }
 
-    // Netflix-style live debounced search + local fuzzy fallback
+    // Netflix-style instant <50ms local fuzzy match + live remote search merge
     LaunchedEffect(query, selectedFilter) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) {
@@ -116,24 +117,20 @@ fun SearchScreen(
             isLoading = false
             return@LaunchedEffect
         }
-        delay(260L)
-        isLoading = true
+        val instantFuzzy = FuzzySearch.filterAndRank(recommendedPool, trimmed)
+        results = instantFuzzy
         searchError = null
+        isLoading = instantFuzzy.isEmpty()
+
+        delay(240L)
         try {
             val remote = api.search(keyword = trimmed, subjectType = selectedFilter)
-            results = if (remote.isNotEmpty()) {
-                remote
-            } else {
-                fuzzyFilterLocal(recommendedPool, trimmed)
-            }
+            val merged = (remote + instantFuzzy).distinctBy { it.subjectId }
+            results = merged
         } catch (e: KinoException) {
-            val localFallback = fuzzyFilterLocal(recommendedPool, trimmed)
-            results = localFallback
-            if (localFallback.isEmpty()) searchError = e.displayMessage
+            if (results.isEmpty()) searchError = e.displayMessage
         } catch (e: Exception) {
-            val localFallback = fuzzyFilterLocal(recommendedPool, trimmed)
-            results = localFallback
-            if (localFallback.isEmpty()) searchError = e.message
+            if (results.isEmpty()) searchError = e.message
         } finally {
             isLoading = false
         }
@@ -378,11 +375,3 @@ private fun SearchSkeletonList() {
     }
 }
 
-private fun fuzzyFilterLocal(pool: List<SubjectItem>, query: String): List<SubjectItem> {
-    val tokens = query.lowercase().split(Regex("\\s+")).filter { it.isNotBlank() }
-    if (tokens.isEmpty()) return pool
-    return pool.filter { item ->
-        val haystack = "${item.title} ${item.genre} ${item.releaseYear}".lowercase()
-        tokens.all { haystack.contains(it) }
-    }
-}

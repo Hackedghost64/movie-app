@@ -118,12 +118,27 @@ class KinoRepository(
     fun ensureSuggestionsLoaded() {
         if (_suggestions.value.isNotEmpty()) return
         scope.launch {
+            val cachedLocal = cacheDao.getRecentSubjects().map { it.toSubjectItem() }
+            if (cachedLocal.isNotEmpty() && _suggestions.value.isEmpty()) {
+                _suggestions.value = cachedLocal
+            }
             runCatching { api.getTrendingSuggestions() }.getOrNull()?.let { list ->
                 if (list.isNotEmpty()) {
                     _suggestions.value = list
+                    cacheDao.upsertSubjects(list.map { CachedSubjectEntity.from(it) })
                 }
             }
         }
+    }
+
+    fun peekSubjectSync(subjectId: String): SubjectDetailBundle? {
+        detailMemoryCache[subjectId]?.let { return it }
+        val fromFeed = _homeFeed.value?.let { feed ->
+            if (feed.hero?.subjectId == subjectId) feed.hero
+            else feed.sections.asSequence().flatMap { it.items.asSequence() }.firstOrNull { it.subjectId == subjectId }
+        }
+        val fromSuggestions = fromFeed ?: _suggestions.value.firstOrNull { it.subjectId == subjectId }
+        return fromSuggestions?.let { SubjectDetailBundle(subject = it, seasons = emptyList()) }
     }
 
     suspend fun getDetailFast(subjectId: String): SubjectDetailBundle {

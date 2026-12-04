@@ -75,7 +75,7 @@ fun CinemaPosterCard(
     item: SubjectItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    cardWidth: Dp = 106.dp
+    cardWidth: Dp = 96.dp
 ) {
     val cardShape = KinoSquircleShape(12.dp)
     Column(
@@ -192,32 +192,32 @@ fun HomeFeedSkeleton() {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-                .height(340.dp)
-                .clip(KinoSquircleShape(20.dp))
+                .padding(horizontal = 12.dp, vertical = 4.dp)
+                .height(220.dp)
+                .clip(KinoSquircleShape(18.dp))
                 .background(brush)
         )
-        // Two poster row skeletons
-        repeat(2) {
-            Spacer(modifier = Modifier.height(10.dp))
+        // Three compact poster row skeletons
+        repeat(3) {
+            Spacer(modifier = Modifier.height(6.dp))
             Box(
                 modifier = Modifier
-                    .padding(horizontal = 16.dp)
-                    .width(120.dp)
-                    .height(14.dp)
+                    .padding(horizontal = 12.dp)
+                    .width(108.dp)
+                    .height(13.dp)
                     .clip(KinoSquircleShape(6.dp))
                     .background(brush)
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             LazyRow(
-                contentPadding = PaddingValues(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                contentPadding = PaddingValues(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
                 userScrollEnabled = false
             ) {
                 items(5) {
                     Box(
                         modifier = Modifier
-                            .width(106.dp)
+                            .width(96.dp)
                             .aspectRatio(2f / 3f)
                             .clip(KinoSquircleShape(12.dp))
                             .background(brush)

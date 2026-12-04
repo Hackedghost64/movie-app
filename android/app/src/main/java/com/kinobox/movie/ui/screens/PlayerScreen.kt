@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Forward10
@@ -68,6 +67,7 @@ import com.kinobox.movie.ui.theme.KinoGold
 import com.kinobox.movie.ui.theme.KinoIvory
 import com.kinobox.movie.ui.theme.KinoScrim
 import com.kinobox.movie.ui.theme.KinoSignal
+import com.kinobox.movie.ui.theme.KinoSquircleShape
 import com.kinobox.movie.ui.theme.KinoTechMono
 import com.kinobox.movie.ui.theme.KinoTimerMono
 import com.kinobox.movie.ui.theme.KinoTypography
@@ -355,7 +355,7 @@ fun PlayerScreen(
                         },
                         modifier = Modifier
                             .size(64.dp)
-                            .clip(CircleShape)
+                            .clip(KinoSquircleShape(18.dp))
                             .background(KinoGold)
                     ) {
                         Icon(

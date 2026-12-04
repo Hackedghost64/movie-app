@@ -71,6 +71,9 @@ interface CacheDao {
     @Query("SELECT * FROM cached_subjects WHERE subjectId = :subjectId LIMIT 1")
     suspend fun getSubject(subjectId: String): CachedSubjectEntity?
 
+    @Query("SELECT * FROM cached_subjects ORDER BY updatedAt DESC LIMIT 120")
+    suspend fun getRecentSubjects(): List<CachedSubjectEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsertSubject(entity: CachedSubjectEntity)
 

@@ -132,7 +132,7 @@ fun DownloadsScreen(
                         shape = KinoSquircleShape(10.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = KinoGold, contentColor = KinoVoid)
                     ) {
-                        Text("Explore Movies", style = KinoTypography.labelLarge.copy(color = KinoVoid))
+                        Text("Browse Trending", style = KinoTypography.labelLarge.copy(color = KinoVoid))
                     }
                 }
             }
@@ -141,10 +141,34 @@ fun DownloadsScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                if (watchlist.isNotEmpty()) {
-                    item {
-                        Text(text = "MY LIST", style = KinoTechMono, color = KinoGold)
-                        Spacer(modifier = Modifier.height(6.dp))
+                item {
+                    Text(text = "MY LIST", style = KinoTechMono, color = KinoGold)
+                    Spacer(modifier = Modifier.height(6.dp))
+                    if (watchlist.isEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(KinoSquircleShape(12.dp))
+                                .background(KinoSurface)
+                                .border(0.8.dp, KinoBorder, KinoSquircleShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "No saved titles in My List yet.",
+                                style = KinoTypography.bodySmall,
+                                color = KinoSlate
+                            )
+                            Button(
+                                onClick = onBrowseMovies,
+                                shape = KinoSquircleShape(8.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = KinoGold, contentColor = KinoVoid)
+                            ) {
+                                Text("Browse Trending", style = KinoTypography.labelSmall.copy(color = KinoVoid))
+                            }
+                        }
+                    } else {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             items(watchlist, key = { "dl_wl_${it.subjectId}" }) { wl ->
                                 CinemaPosterCard(

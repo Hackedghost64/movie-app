@@ -88,11 +88,12 @@ fun DetailScreen(
     onPlay: (subjectId: String, title: String, coverUrl: String, subjectType: Int, season: Int, episode: Int) -> Unit,
     onOpenDownloads: () -> Unit
 ) {
-    var subject by remember { mutableStateOf<SubjectItem?>(null) }
-    var seasons by remember { mutableStateOf<List<SeasonInfo>>(emptyList()) }
+    val initialPeek = remember(subjectId) { repository.peekSubjectSync(subjectId) }
+    var subject by remember(subjectId) { mutableStateOf(initialPeek?.subject) }
+    var seasons by remember(subjectId) { mutableStateOf(initialPeek?.seasons.orEmpty()) }
     var selectedSeasonIdx by remember { mutableIntStateOf(0) }
     val selectedEpisodeNumbers = remember { mutableStateListOf<Int>() }
-    var isLoading by remember { mutableStateOf(true) }
+    var isLoading by remember(subjectId) { mutableStateOf(true) }
     var isQueueing by remember { mutableStateOf(false) }
     var actionError by remember { mutableStateOf<String?>(null) }
     val inWatchlist by repository.observeInWatchlist(subjectId).collectAsState(initial = false)
@@ -172,6 +173,16 @@ fun DetailScreen(
                             if (item.description.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(text = item.description, style = KinoTypography.bodyMedium, color = KinoSlate)
+                            } else if (isLoading) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                val shimmer = KinoShimmerBrush()
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(44.dp)
+                                        .clip(KinoSquircleShape(10.dp))
+                                        .background(shimmer)
+                                )
                             }
                             if (actionError != null) {
                                 Spacer(modifier = Modifier.height(8.dp))

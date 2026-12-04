@@ -142,7 +142,7 @@ fun HomeScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .padding(horizontal = 12.dp, vertical = 6.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -150,12 +150,12 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                KinoLogoMark(size = 28.dp)
+                                KinoLogoMark(size = 26.dp)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "KINOBOX",
                                     color = KinoIvory,
-                                    fontSize = 17.sp,
+                                    fontSize = 16.sp,
                                     fontWeight = FontWeight.ExtraBold,
                                     letterSpacing = 2.sp
                                 )
@@ -166,8 +166,8 @@ fun HomeScreen(
                                 color = KinoSlate
                             )
                         }
-                        Spacer(modifier = Modifier.height(8.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                             val chips = listOf(
                                 "ALL" to "For You",
                                 "FILMS" to "Movies",
@@ -255,8 +255,8 @@ fun HomeScreen(
                     item(key = "my_list_row") {
                         SectionHeader(title = "My List")
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(watchlist, key = { "wl_${it.subjectId}" }) { wl ->
                                 CinemaPosterCard(
@@ -265,7 +265,7 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
 
@@ -274,7 +274,7 @@ fun HomeScreen(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(24.dp)
+                                .padding(16.dp)
                                 .clip(KinoSquircleShape(16.dp))
                                 .background(KinoSurface)
                                 .padding(20.dp),
@@ -301,8 +301,8 @@ fun HomeScreen(
                     item(key = "continue_row") {
                         SectionHeader(title = "Continue Watching")
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(continueWatching, key = { "cw_${it.key}" }) { progress ->
                                 ContinueWatchingCard(
@@ -311,15 +311,15 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(10.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
 
                 items(filteredSections, key = { it.title }) { section ->
                     SectionHeader(title = section.title)
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         items(section.items, key = { "${section.title}_${it.subjectId}" }) { subject ->
                             CinemaPosterCard(
@@ -328,7 +328,7 @@ fun HomeScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(10.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                 }
             }
         }
@@ -343,19 +343,19 @@ private fun NetflixFramedHeroCard(
     onPlay: () -> Unit,
     onToggleWatchlist: () -> Unit
 ) {
-    val cardShape = KinoSquircleShape(20.dp)
+    val cardShape = KinoSquircleShape(18.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .height(340.dp)
+            .padding(horizontal = 12.dp, vertical = 2.dp)
+            .height(220.dp)
             .clip(cardShape)
             .background(KinoSurface)
             .border(1.dp, KinoBorder, cardShape)
             .clickable(onClick = onOpenDetail)
     ) {
         AsyncImage(
-            model = hero.coverUrl.ifBlank { hero.backdropUrl },
+            model = hero.backdropUrl.ifBlank { hero.coverUrl },
             contentDescription = hero.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -367,7 +367,7 @@ private fun NetflixFramedHeroCard(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            KinoVoid.copy(alpha = 0.25f),
+                            KinoVoid.copy(alpha = 0.28f),
                             KinoVoid.copy(alpha = 0.94f)
                         )
                     )
@@ -375,14 +375,13 @@ private fun NetflixFramedHeroCard(
         )
         Column(
             modifier = Modifier
-                .align(Alignment.BottomCenter)
+                .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(12.dp)
         ) {
             Text(
                 text = hero.title,
-                style = KinoTypography.headlineSmall,
+                style = KinoTypography.titleLarge,
                 color = KinoIvory,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -393,10 +392,10 @@ private fun NetflixFramedHeroCard(
                 hero.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }
             ).joinToString(" · ")
             if (meta.isNotBlank()) {
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(text = meta, style = KinoTechMono, color = KinoSlate, maxLines = 1)
             }
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -407,9 +406,9 @@ private fun NetflixFramedHeroCard(
                     colors = ButtonDefaults.buttonColors(containerColor = KinoIvory, contentColor = KinoVoid),
                     modifier = Modifier
                         .weight(1f)
-                        .height(40.dp)
+                        .height(36.dp)
                 ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
                     Text("Play", style = KinoTypography.labelLarge.copy(color = KinoVoid))
                 }
@@ -423,13 +422,13 @@ private fun NetflixFramedHeroCard(
                     ),
                     modifier = Modifier
                         .weight(1f)
-                        .height(40.dp)
+                        .height(36.dp)
                 ) {
                     Icon(
                         if (inWatchlist) Icons.Default.Check else Icons.Default.Add,
                         contentDescription = null,
                         tint = if (inWatchlist) KinoGold else KinoIvory,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     Text(
@@ -447,7 +446,7 @@ private fun SectionHeader(title: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(horizontal = 12.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(

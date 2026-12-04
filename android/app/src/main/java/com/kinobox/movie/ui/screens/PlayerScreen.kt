@@ -44,11 +44,18 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.kinobox.movie.data.api.MovieBoxApi
+import com.kinobox.movie.data.api.MovieBoxConstants
 import com.kinobox.movie.data.local.WatchProgressDao
 import com.kinobox.movie.data.local.WatchProgressEntity
 import com.kinobox.movie.ui.components.TechBadge
@@ -66,6 +73,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
+@OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
     subjectId: String,
@@ -103,6 +111,7 @@ fun PlayerScreen(
     LaunchedEffect(subjectId, season, episode, localFilePath) {
         val saved = watchProgressDao.getByKey(progressKey)
         val resumeMs = saved?.positionMs ?: 0L
+        var streamCookie: String? = null
 
         val resolvedUrl = if (!localFilePath.isNullOrBlank() && File(localFilePath).exists()) {
             Uri.fromFile(File(localFilePath)).toString()
@@ -112,6 +121,7 @@ fun PlayerScreen(
                 val best = playInfo.streams.firstOrNull()
                 if (best != null) {
                     resolutionLabel = best.resolution
+                    streamCookie = best.cookie
                     best.url
                 } else {
                     errorMsg = "No playable stream returned"
@@ -125,7 +135,20 @@ fun PlayerScreen(
 
         if (resolvedUrl != null) {
             streamUrl = resolvedUrl
-            exoPlayer.setMediaItem(MediaItem.fromUri(resolvedUrl))
+            val headers = mutableMapOf(
+                "User-Agent" to MovieBoxConstants.USER_AGENT,
+                "Referer" to "${MovieBoxConstants.DEFAULT_API_HOST}/"
+            )
+            if (!streamCookie.isNullOrBlank()) {
+                headers["Cookie"] = streamCookie
+            }
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setDefaultRequestProperties(headers)
+            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+            val mediaSource = DefaultMediaSourceFactory(dataSourceFactory)
+                .createMediaSource(MediaItem.fromUri(resolvedUrl))
+            exoPlayer.setMediaSource(mediaSource)
             exoPlayer.prepare()
             if (resumeMs > 0L) {
                 exoPlayer.seekTo(resumeMs)
@@ -161,6 +184,10 @@ fun PlayerScreen(
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                errorMsg = error.localizedMessage ?: "Playback failed"
             }
         }
         exoPlayer.addListener(listener)

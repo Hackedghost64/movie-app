@@ -155,18 +155,21 @@ def _extract_search_items(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
 
     data = payload.get("data") if isinstance(payload, dict) else {}
     items: List[Dict[str, Any]] = []
-    if isinstance(data, dict) and isinstance(data.get("items"), list):
-        for section in data["items"]:
-            if isinstance(section, dict) and isinstance(section.get("subjects"), list):
-                for s in section["subjects"]:
-                    if isinstance(s, dict):
-                        items.append({
-                            "id": str(s.get("subjectId") or s.get("id") or ""),
-                            "title": s.get("title") or s.get("name") or "Untitled",
-                            "year": str(s.get("releaseDate") or s.get("year") or "")[:4] or None,
-                            "type": s.get("subjectType"),
-                            "rating": s.get("imdbRatingValue") or s.get("score"),
-                        })
+    raw_sections = data.get("results") or data.get("items") if isinstance(data, dict) else None
+    if isinstance(raw_sections, list):
+        for section in raw_sections:
+            if not isinstance(section, dict):
+                continue
+            subjects = section.get("subjects") if isinstance(section.get("subjects"), list) else [section]
+            for s in subjects:
+                if isinstance(s, dict) and (s.get("subjectId") or s.get("id")):
+                    items.append({
+                        "id": str(s.get("subjectId") or s.get("id") or ""),
+                        "title": s.get("title") or s.get("name") or "Untitled",
+                        "year": str(s.get("releaseDate") or s.get("year") or "")[:4] or None,
+                        "type": s.get("subjectType"),
+                        "rating": s.get("imdbRatingValue") or s.get("imdbRate") or s.get("score"),
+                    })
     return items
 
 

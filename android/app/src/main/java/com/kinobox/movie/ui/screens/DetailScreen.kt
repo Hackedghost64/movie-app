@@ -190,8 +190,10 @@ fun DetailScreen(
                                                 isQueueing = true
                                                 try {
                                                     val res = api.getDownloadResources(item.subjectId, season = 0, epFrom = 1, epTo = 1)
-                                                    val best = res.firstOrNull()
-                                                    val url = best?.url ?: api.getPlayInfo(item.subjectId, 0, 0).streams.firstOrNull()?.url
+                                                    val bestRes = res.firstOrNull()
+                                                    val bestPlay = if (bestRes == null) api.getPlayInfo(item.subjectId, 0, 0).streams.firstOrNull() else null
+                                                    val url = bestRes?.url ?: bestPlay?.url
+                                                    val cookie = bestRes?.cookie ?: bestPlay?.cookie
                                                     if (!url.isNullOrBlank()) {
                                                         downloadManager.enqueue(
                                                             DownloadRequest(
@@ -200,8 +202,9 @@ fun DetailScreen(
                                                                 coverUrl = item.coverUrl,
                                                                 season = 0,
                                                                 episode = 0,
-                                                                resolution = best?.resolution ?: "1080p",
-                                                                url = url
+                                                                resolution = bestRes?.resolution ?: bestPlay?.resolution ?: "1080p",
+                                                                url = url,
+                                                                cookie = cookie
                                                             )
                                                         )
                                                         onOpenDownloads()
@@ -329,7 +332,8 @@ fun DetailScreen(
                                             season = seasonNum,
                                             episode = epNum,
                                             resolution = it.resolution,
-                                            url = it.url
+                                            url = it.url,
+                                            cookie = it.cookie
                                         )
                                     }
                                 }

@@ -1,7 +1,13 @@
 <resources>
     <style name="Theme.KinoBox" parent="android:Theme.Material.NoActionBar">
-        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:windowBackground">@color/kino_void</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+
+    <style name="Theme.KinoBox.Splash" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenBackground">@color/kino_void</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/kino_logo</item>
+        <item name="postSplashScreenTheme">@style/Theme.KinoBox</item>
     </style>
 </resources>

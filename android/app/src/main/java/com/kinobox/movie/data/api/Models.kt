@@ -42,7 +42,8 @@ data class StreamSource(
     val url: String,
     val format: String, // MP4, HLS, DASH
     val resolution: String,
-    val sizeBytes: Long = 0L
+    val sizeBytes: Long = 0L,
+    val cookie: String? = null
 )
 
 data class SubtitleTrack(
@@ -60,5 +61,6 @@ data class DownloadResource(
     val resolution: String,
     val sizeBytes: Long = 0L,
     val season: Int = 0,
-    val episode: Int = 0
+    val episode: Int = 0,
+    val cookie: String? = null
 )

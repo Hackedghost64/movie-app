@@ -25,7 +25,8 @@ data class DownloadRequest(
     val season: Int,
     val episode: Int,
     val resolution: String,
-    val url: String
+    val url: String,
+    val cookie: String? = null
 )
 
 data class DownloadNotificationState(
@@ -104,6 +105,7 @@ class DownloadManager(
                     episode = req.episode,
                     resolution = req.resolution,
                     url = req.url,
+                    cookie = req.cookie,
                     status = DownloadEntity.STATUS_QUEUED,
                     downloadedBytes = existingBytes,
                     totalBytes = -1L,
@@ -232,6 +234,7 @@ class DownloadManager(
                 url = next.url,
                 partFile = partFile,
                 destFile = destFile,
+                cookie = next.cookie,
                 isPausedByUser = { pausedByUserIds.contains(next.id) || cancelledIds.contains(next.id) },
                 isOnline = { networkMonitor.isOnline.value },
                 onProgress = { downloaded, total, speed ->

@@ -259,10 +259,11 @@ class MovieBoxClient:
     ) -> Dict[str, Any]:
         """Search movies and series by keyword."""
         path = "/wefeed-mobile-bff/subject-api/search/v2"
+        params = {"host": "api6.aoneroom.com"}
         body: Dict[str, Any] = {"page": page, "perPage": per_page, "keyword": keyword}
         if subject_type is not None:
             body["subjectType"] = subject_type
-        resp = self._request("POST", path, json_data=body)
+        resp = self._request("POST", path, params=params, json_data=body)
         return resp.json()
 
     def get_subject_detail(self, subject_id: str) -> Dict[str, Any]:

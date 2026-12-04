@@ -33,6 +33,7 @@ class DownloadEngine(
         url: String,
         partFile: File,
         destFile: File,
+        cookie: String? = null,
         isPausedByUser: () -> Boolean = { false },
         isOnline: () -> Boolean = { true },
         onProgress: (downloadedBytes: Long, totalBytes: Long, speedBps: Long) -> Unit = { _, _, _ -> }
@@ -49,6 +50,10 @@ class DownloadEngine(
         val requestBuilder = Request.Builder()
             .url(url)
             .header("User-Agent", MovieBoxConstants.USER_AGENT)
+            .header("Referer", "${MovieBoxConstants.DEFAULT_API_HOST}/")
+        if (!cookie.isNullOrBlank()) {
+            requestBuilder.header("Cookie", cookie)
+        }
         if (offset > 0L) {
             requestBuilder.header("Range", "bytes=$offset-")
         }

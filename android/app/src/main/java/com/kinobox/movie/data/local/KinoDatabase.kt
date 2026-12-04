@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 
 @Database(
     entities = [WatchProgressEntity::class, DownloadEntity::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class KinoDatabase : RoomDatabase() {
@@ -24,7 +24,7 @@ abstract class KinoDatabase : RoomDatabase() {
                     context.applicationContext,
                     KinoDatabase::class.java,
                     "kinobox.db"
-                ).build().also { instance = it }
+                ).fallbackToDestructiveMigration().build().also { instance = it }
             }
         }
     }

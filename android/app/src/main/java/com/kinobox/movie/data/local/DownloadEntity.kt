@@ -13,6 +13,7 @@ data class DownloadEntity(
     val episode: Int,
     val resolution: String,
     val url: String,
+    val cookie: String? = null,
     val status: String,
     val downloadedBytes: Long = 0L,
     val totalBytes: Long = -1L,

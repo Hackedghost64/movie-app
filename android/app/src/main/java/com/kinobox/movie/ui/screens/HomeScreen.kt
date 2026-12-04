@@ -1,5 +1,6 @@
 package com.kinobox.movie.ui.screens
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,9 +22,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -31,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -38,11 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.kinobox.movie.R
 import com.kinobox.movie.data.api.HomeFeed
 import com.kinobox.movie.data.api.MovieBoxApi
 import com.kinobox.movie.data.api.SubjectItem
@@ -72,9 +75,10 @@ fun HomeScreen(
     var feed by remember { mutableStateOf<HomeFeed?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
     val continueWatching by watchProgressDao.observeRecent().collectAsState(initial = emptyList())
 
-    LaunchedEffect(Unit) {
+    LaunchedEffect(reloadNonce) {
         isLoading = true
         errorMsg = null
         try {
@@ -92,37 +96,115 @@ fun HomeScreen(
             .background(KinoVoid)
     ) {
         if (isLoading && feed == null) {
-            CircularProgressIndicator(
-                color = KinoGold,
-                modifier = Modifier.align(Alignment.Center)
-            )
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(horizontal = 32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Image(
+                    painter = painterResource(id = R.drawable.kino_logo),
+                    contentDescription = "KinoBox",
+                    modifier = Modifier
+                        .size(92.dp)
+                        .clip(RoundedCornerShape(20.dp))
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+                Text(
+                    text = "KINOBOX",
+                    style = KinoTypography.headlineMedium,
+                    color = KinoIvory
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "35MM PROJECTION BOOTH",
+                    style = KinoTechMono,
+                    color = KinoGold
+                )
+                Spacer(modifier = Modifier.height(20.dp))
+                LinearProgressIndicator(
+                    modifier = Modifier
+                        .width(180.dp)
+                        .height(3.dp)
+                        .clip(RoundedCornerShape(2.dp)),
+                    color = KinoGold,
+                    trackColor = KinoElevated
+                )
+            }
         } else {
+            val sections = feed?.sections.orEmpty()
+            val hasFeedContent = feed?.hero != null || sections.isNotEmpty()
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(bottom = 24.dp)
             ) {
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Image(
+                                painter = painterResource(id = R.drawable.kino_logo),
+                                contentDescription = "KinoBox Logo",
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = "KINOBOX",
+                                style = KinoTypography.titleMedium,
+                                color = KinoIvory
+                            )
+                        }
+                        TechBadge(text = "35MM VAULT", accent = KinoGold)
+                    }
+                }
+
                 feed?.hero?.let { hero ->
                     item {
                         HeroSpotlight(hero = hero, onClick = { onOpenDetail(hero.subjectId) })
                     }
                 }
 
-                if (errorMsg != null && feed == null) {
+                if (!hasFeedContent) {
                     item {
-                        Box(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(24.dp)
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(RoundedCornerShape(10.dp))
                                 .background(KinoSurface)
-                                .border(1.dp, KinoSignal.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
-                                .padding(16.dp)
+                                .border(1.dp, KinoSignal.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                                .padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             Text(
-                                text = errorMsg ?: "Network error",
-                                style = KinoTypography.bodyMedium,
+                                text = "PROJECTION FEED UNAVAILABLE",
+                                style = KinoTechMono,
                                 color = KinoSignal
                             )
+                            Text(
+                                text = errorMsg ?: "No titles returned from upstream reel. Check your connection and retry.",
+                                style = KinoTypography.bodyMedium,
+                                color = KinoIvory
+                            )
+                            Button(
+                                onClick = { reloadNonce += 1 },
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = KinoGold,
+                                    contentColor = KinoVoid
+                                ),
+                                shape = RoundedCornerShape(6.dp)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("RETRY REEL", style = KinoTechMono.copy(color = KinoVoid))
+                            }
                         }
                     }
                 }
@@ -145,7 +227,6 @@ fun HomeScreen(
                     }
                 }
 
-                val sections = feed?.sections.orEmpty()
                 items(sections, key = { it.title }) { section ->
                     SectionHeader(title = section.title.uppercase())
                     LazyRow(

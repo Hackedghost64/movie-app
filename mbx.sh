@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Easy root launcher for MovieBox terminal app (TUI) and proxy server.
+# Easy root launcher for MovieBox Terminal CLI (Tier 1).
 # Examples:
-#   ./mbx.sh                 # Auto-starts gateway & launches terminal UI
-#   ./mbx.sh proxy           # Hosts media proxy server on 0.0.0.0:8399
-#   ./mbx.sh play "dark" 1x1 # One-shot stream in mpv/vlc
-#   ./mbx.sh dl "dark" 1x1   # One-shot download
+#   ./mbx.sh                    # Interactive menu
+#   ./mbx.sh watch "inception"  # Search & stream in mpv/vlc
+#   ./mbx.sh dl "dark" -s 1     # Resumable batch download
+#   ./mbx.sh search "matrix"    # Search catalog
+#   ./mbx.sh continue           # Resume last watched
+#   ./mbx.sh info "dark"        # Inspect title metadata
 set -e
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-cd "$DIR/wrapper"
-exec python3 -m moviebox_wrapper "$@"
+cd "$DIR"
+exec python3 "$DIR/cli.py" "$@"

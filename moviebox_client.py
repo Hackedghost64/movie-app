@@ -250,6 +250,21 @@ class MovieBoxClient:
 
     # ==================== Core Media Endpoints ====================
 
+    def search(
+        self,
+        keyword: str,
+        page: int = 1,
+        per_page: int = 20,
+        subject_type: Optional[int] = None,
+    ) -> Dict[str, Any]:
+        """Search movies and series by keyword."""
+        path = "/wefeed-mobile-bff/subject-api/search/v2"
+        body: Dict[str, Any] = {"page": page, "perPage": per_page, "keyword": keyword}
+        if subject_type is not None:
+            body["subjectType"] = subject_type
+        resp = self._request("POST", path, json_data=body)
+        return resp.json()
+
     def get_subject_detail(self, subject_id: str) -> Dict[str, Any]:
         """Fetch movie / series detail by subject ID."""
         path = "/wefeed-mobile-bff/subject-api/get"

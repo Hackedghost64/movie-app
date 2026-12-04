@@ -50,7 +50,6 @@ class DownloadEngine(
         val requestBuilder = Request.Builder()
             .url(url)
             .header("User-Agent", MovieBoxConstants.USER_AGENT)
-            .header("Referer", "${MovieBoxConstants.DEFAULT_API_HOST}/")
         if (!cookie.isNullOrBlank()) {
             requestBuilder.header("Cookie", cookie)
         }
@@ -62,7 +61,8 @@ class DownloadEngine(
             client.newCall(requestBuilder.build()).execute()
         } catch (e: IOException) {
             // Hard rule: NEVER delete .part on network loss!
-            return PausedNetworkPreservingPart(offset, -1L, e.message ?: "Network error")
+            val codeTag = if (e is java.net.SocketTimeoutException) "ERR_NET_TIMEOUT" else "ERR_NET_OFFLINE"
+            return PausedNetworkPreservingPart(offset, -1L, "$codeTag: ${e.message ?: "Network error"}")
         }
 
         response.use { resp ->
@@ -77,14 +77,16 @@ class DownloadEngine(
                     onProgress(offset, rangeTotal, 0L)
                     return DownloadResult.Completed(destFile, offset)
                 }
-                return DownloadResult.Failed(offset, rangeTotal ?: -1L, "HTTP 416 Range Not Satisfiable")
+                return DownloadResult.Failed(offset, rangeTotal ?: -1L, "ERR_API_HTTP: HTTP 416 Range Not Satisfiable")
             }
 
             if (code !in 200..299) {
-                if (code == 429 || code in 500..599) {
-                    return PausedNetworkPreservingPart(offset, -1L, "Transient HTTP $code")
+                return when (code) {
+                    429 -> DownloadResult.Failed(offset, -1L, "ERR_CDN_429: CDN rate limit (HTTP 429)")
+                    403 -> DownloadResult.Failed(offset, -1L, "ERR_CDN_403: Signed link expired or blocked (HTTP 403)")
+                    in 500..599 -> PausedNetworkPreservingPart(offset, -1L, "ERR_API_HTTP: Upstream HTTP $code")
+                    else -> DownloadResult.Failed(offset, -1L, "ERR_API_HTTP: HTTP $code")
                 }
-                return DownloadResult.Failed(offset, -1L, "HTTP $code")
             }
 
             val appendMode: Boolean

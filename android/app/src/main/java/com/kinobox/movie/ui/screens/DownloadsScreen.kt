@@ -16,12 +16,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,8 +39,10 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.kinobox.movie.data.KinoRepository
 import com.kinobox.movie.data.download.DownloadManager
 import com.kinobox.movie.data.local.DownloadEntity
+import com.kinobox.movie.ui.components.CinemaPosterCard
 import com.kinobox.movie.ui.components.TechBadge
 import com.kinobox.movie.ui.theme.KinoBorder
 import com.kinobox.movie.ui.theme.KinoElevated
@@ -45,6 +50,7 @@ import com.kinobox.movie.ui.theme.KinoGold
 import com.kinobox.movie.ui.theme.KinoIvory
 import com.kinobox.movie.ui.theme.KinoSignal
 import com.kinobox.movie.ui.theme.KinoSlate
+import com.kinobox.movie.ui.theme.KinoSquircleShape
 import com.kinobox.movie.ui.theme.KinoSuccess
 import com.kinobox.movie.ui.theme.KinoSurface
 import com.kinobox.movie.ui.theme.KinoTechMono
@@ -54,9 +60,13 @@ import com.kinobox.movie.ui.theme.KinoVoid
 @Composable
 fun DownloadsScreen(
     downloadManager: DownloadManager,
-    onPlayOffline: (DownloadEntity) -> Unit
+    repository: KinoRepository,
+    onPlayOffline: (DownloadEntity) -> Unit,
+    onOpenDetail: (String) -> Unit,
+    onBrowseMovies: () -> Unit
 ) {
     val downloads by downloadManager.downloadsFlow.collectAsState(initial = emptyList())
+    val watchlist by repository.watchlistFlow.collectAsState(initial = emptyList())
     val isOnline by downloadManager.networkMonitor.isOnline.collectAsState()
 
     val active = downloads.filter { it.status != DownloadEntity.STATUS_COMPLETED }
@@ -66,7 +76,7 @@ fun DownloadsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(KinoVoid)
-            .padding(top = 16.dp)
+            .padding(top = 14.dp)
     ) {
         Row(
             modifier = Modifier
@@ -75,31 +85,80 @@ fun DownloadsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "PROJECTION VAULT", style = KinoTechMono, color = KinoGold)
+            Text(text = "DOWNLOADS & LIST", style = KinoTypography.titleLarge, color = KinoIvory)
             TechBadge(
                 text = if (isOnline) "ONLINE" else "OFFLINE · PAUSED",
                 accent = if (isOnline) KinoSuccess else KinoSignal
             )
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
-        if (downloads.isEmpty()) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                Text(
-                    text = "Vault is empty. Queue films or episodes from any title.",
-                    style = KinoTypography.bodyMedium,
-                    color = KinoSlate,
-                    modifier = Modifier.align(Alignment.Center)
-                )
+        if (downloads.isEmpty() && watchlist.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(KinoSquircleShape(18.dp))
+                        .background(KinoSurface)
+                        .border(0.8.dp, KinoBorder, KinoSquircleShape(18.dp))
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Download,
+                        contentDescription = null,
+                        tint = KinoGold,
+                        modifier = Modifier.size(40.dp)
+                    )
+                    Text(
+                        text = "No Downloads or Saved Titles",
+                        style = KinoTypography.titleMedium,
+                        color = KinoIvory
+                    )
+                    Text(
+                        text = "Download films or episodes for offline viewing, or add titles to My List.",
+                        style = KinoTypography.bodySmall,
+                        color = KinoSlate
+                    )
+                    Button(
+                        onClick = onBrowseMovies,
+                        shape = KinoSquircleShape(10.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = KinoGold, contentColor = KinoVoid)
+                    ) {
+                        Text("Explore Movies", style = KinoTypography.labelLarge.copy(color = KinoVoid))
+                    }
+                }
             }
         } else {
             LazyColumn(
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (watchlist.isNotEmpty()) {
+                    item {
+                        Text(text = "MY LIST", style = KinoTechMono, color = KinoGold)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(watchlist, key = { "dl_wl_${it.subjectId}" }) { wl ->
+                                CinemaPosterCard(
+                                    item = wl.toSubjectItem(),
+                                    onClick = { onOpenDetail(wl.subjectId) }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 if (active.isNotEmpty()) {
                     item {
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(text = "ACTIVE TRANSFERS", style = KinoTechMono, color = KinoSlate)
                     }
                     items(active, key = { it.id }) { item ->
@@ -114,8 +173,8 @@ fun DownloadsScreen(
 
                 if (completed.isNotEmpty()) {
                     item {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(text = "OFFLINE REELS", style = KinoTechMono, color = KinoSlate)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(text = "OFFLINE LIBRARY", style = KinoTechMono, color = KinoSlate)
                     }
                     items(completed, key = { it.id }) { item ->
                         CompletedDownloadCard(
@@ -146,10 +205,10 @@ private fun ActiveDownloadCard(
             val mb = item.speedBps / (1024.0 * 1024.0)
             String.format("%.1f MB/s", mb)
         }
-        DownloadEntity.STATUS_PAUSED_NETWORK -> "PAUSED · WAITING FOR NETWORK"
+        DownloadEntity.STATUS_PAUSED_NETWORK -> item.errorMessage?.takeIf { it.isNotBlank() } ?: "ERR_NET_OFFLINE: Paused · Waiting for network"
         DownloadEntity.STATUS_PAUSED_USER -> "PAUSED"
         DownloadEntity.STATUS_QUEUED -> "QUEUED"
-        DownloadEntity.STATUS_FAILED -> "FAILED"
+        DownloadEntity.STATUS_FAILED -> item.errorMessage?.takeIf { it.isNotBlank() } ?: "ERR_API_HTTP: Download failed"
         else -> item.status
     }
 
@@ -159,12 +218,13 @@ private fun ActiveDownloadCard(
         else -> KinoSlate
     }
 
+    val shape = KinoSquircleShape(14.dp)
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(shape)
             .background(KinoSurface)
-            .border(1.dp, KinoBorder, RoundedCornerShape(8.dp))
+            .border(0.8.dp, KinoBorder, shape)
             .padding(12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -207,7 +267,7 @@ private fun ActiveDownloadCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(4.dp)
-                .clip(RoundedCornerShape(2.dp)),
+                .clip(KinoSquircleShape(2.dp)),
             color = statusColor,
             trackColor = KinoElevated
         )
@@ -216,7 +276,15 @@ private fun ActiveDownloadCard(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(text = statusText, style = KinoTechMono, color = statusColor)
+            Text(
+                text = statusText,
+                style = KinoTechMono,
+                color = statusColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
             val mbDone = item.downloadedBytes / (1024.0 * 1024.0)
             val sizeText = if (item.totalBytes > 0L) {
                 String.format("%.1f / %.1f MB", mbDone, item.totalBytes / (1024.0 * 1024.0))
@@ -234,12 +302,13 @@ private fun CompletedDownloadCard(
     onPlay: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val shape = KinoSquircleShape(14.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(shape)
             .background(KinoSurface)
-            .border(1.dp, KinoBorder, RoundedCornerShape(8.dp))
+            .border(0.8.dp, KinoBorder, shape)
             .clickable(onClick = onPlay)
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -249,8 +318,8 @@ private fun CompletedDownloadCard(
             contentDescription = item.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .size(56.dp, 76.dp)
-                .clip(RoundedCornerShape(4.dp))
+                .size(54.dp, 74.dp)
+                .clip(KinoSquircleShape(8.dp))
                 .background(KinoElevated)
         )
         Spacer(modifier = Modifier.width(12.dp))

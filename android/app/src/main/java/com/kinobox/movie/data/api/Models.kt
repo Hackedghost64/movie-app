@@ -12,7 +12,7 @@ data class SubjectItem(
     val description: String = "",
     val durationMinutes: Int = 0
 ) {
-    val isSeries: Boolean get() = subjectType == 2
+    val isSeries: Boolean get() = subjectType == 2 || subjectType == 7
 }
 
 data class HomeSection(

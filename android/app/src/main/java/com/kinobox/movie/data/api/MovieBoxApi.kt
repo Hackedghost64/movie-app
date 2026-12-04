@@ -7,8 +7,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
+import org.json.JSONException
 import org.json.JSONObject
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
 import java.net.URLEncoder
+import java.net.UnknownHostException
 import java.nio.charset.StandardCharsets
 import java.util.Base64
 import java.util.concurrent.TimeUnit
@@ -142,20 +147,37 @@ class MovieBoxApi(
             else -> requestBuilder.method(method.uppercase(), reqBody)
         }
 
-        client.newCall(requestBuilder.build()).execute().use { resp ->
-            resp.header("x-user")?.let { xUser ->
-                runCatching {
-                    val obj = JSONObject(xUser)
-                    obj.optString("token").takeIf { it.isNotEmpty() }?.let { userToken = it }
-                    obj.optString("userId").takeIf { it.isNotEmpty() }?.let { userId = it }
+        try {
+            client.newCall(requestBuilder.build()).execute().use { resp ->
+                resp.header("x-user")?.let { xUser ->
+                    runCatching {
+                        val obj = JSONObject(xUser)
+                        obj.optString("token").takeIf { it.isNotEmpty() }?.let { userToken = it }
+                        obj.optString("userId").takeIf { it.isNotEmpty() }?.let { userId = it }
+                    }
+                }
+                val raw = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    throw ApiHttpException(resp.code, raw)
+                }
+                return try {
+                    if (raw.isBlank()) JSONObject() else JSONObject(raw)
+                } catch (e: JSONException) {
+                    throw KinoException(KinoErrorCode.ERR_JSON_PARSE, "Invalid JSON payload from $path", e)
                 }
             }
-            val raw = resp.body?.string().orEmpty()
-            val json = if (raw.isBlank()) JSONObject() else JSONObject(raw)
-            if (!resp.isSuccessful) {
-                throw ApiHttpException(resp.code, raw)
-            }
-            return json
+        } catch (e: KinoException) {
+            throw e
+        } catch (e: ApiHttpException) {
+            throw e
+        } catch (e: SocketTimeoutException) {
+            throw KinoException(KinoErrorCode.ERR_NET_TIMEOUT, "Request timed out for $path", e)
+        } catch (e: UnknownHostException) {
+            throw KinoException(KinoErrorCode.ERR_NET_OFFLINE, "No DNS / offline for $path", e)
+        } catch (e: ConnectException) {
+            throw KinoException(KinoErrorCode.ERR_NET_OFFLINE, "Connection refused or offline for $path", e)
+        } catch (e: IOException) {
+            throw KinoException(KinoErrorCode.ERR_NET_OFFLINE, e.message ?: "Network I/O error for $path", e)
         }
     }
 
@@ -174,16 +196,28 @@ class MovieBoxApi(
             val msg = res.optString("message").lowercase()
             if (code == 401 || code == 441 || msg.contains("miss token") || msg.contains("unauthorized")) {
                 bootstrapSession(force = true)
-                executeRequestRaw(method, path, params, jsonBody)
+                val retryRes = executeRequestRaw(method, path, params, jsonBody)
+                val retryCode = retryRes.optInt("code", 0)
+                if (retryCode == 401 || retryCode == 441) {
+                    throw KinoException(KinoErrorCode.ERR_AUTH_401, "Session rejected ($retryCode)")
+                }
+                retryRes
             } else {
                 res
             }
         } catch (e: ApiHttpException) {
             if (e.code == 401 || e.code == 441 || e.body.contains("miss token", ignoreCase = true)) {
                 bootstrapSession(force = true)
-                executeRequestRaw(method, path, params, jsonBody)
+                try {
+                    executeRequestRaw(method, path, params, jsonBody)
+                } catch (retryErr: ApiHttpException) {
+                    throw KinoException(
+                        if (retryErr.code == 401 || retryErr.code == 441) KinoErrorCode.ERR_AUTH_401 else KinoErrorCode.ERR_API_HTTP,
+                        "HTTP ${retryErr.code} on $path"
+                    )
+                }
             } else {
-                throw e
+                throw KinoException(KinoErrorCode.ERR_API_HTTP, "HTTP ${e.code} on $path")
             }
         }
     }
@@ -208,6 +242,16 @@ class MovieBoxApi(
             path = "/wefeed-mobile-bff/subject-api/search-rank/v2"
         )
         parseSearchRankFeed(rankJson)
+    }
+
+    suspend fun getTrendingSuggestions(): List<SubjectItem> = withContext(Dispatchers.IO) {
+        val rankJson = executeRequest(
+            method = "GET",
+            path = "/wefeed-mobile-bff/subject-api/search-rank/v2"
+        )
+        val feed = parseSearchRankFeed(rankJson)
+        val seen = HashSet<String>()
+        feed.sections.flatMap { it.items }.filter { seen.add(it.subjectId) }
     }
 
     suspend fun search(
@@ -277,11 +321,13 @@ class MovieBoxApi(
 
     suspend fun getPlayInfo(subjectId: String, season: Int = 1, episode: Int = 1): PlayInfoResult =
         withContext(Dispatchers.IO) {
-            var json = executeRequest(
+            var sawDecoy = false
+            val json = executeRequest(
                 method = "GET",
                 path = "/wefeed-mobile-bff/subject-api/play-info",
                 params = mapOf("subjectId" to subjectId, "se" to season, "ep" to episode)
             )
+            if (payloadHasDecoy(json)) sawDecoy = true
             var result = parsePlayInfo(json)
 
             // Fallback 1: If movie season=0 returned no valid streams, try se=1, ep=1
@@ -296,6 +342,7 @@ class MovieBoxApi(
                             "ep" to if (episode == 0) 1 else episode
                         )
                     )
+                    if (payloadHasDecoy(fb)) sawDecoy = true
                     val fbParsed = parsePlayInfo(fb)
                     if (fbParsed.streams.isNotEmpty()) result = fbParsed
                 }
@@ -309,6 +356,7 @@ class MovieBoxApi(
                         path = "/wefeed-mobile-bff/subject-api/play-info",
                         params = mapOf("subjectId" to subjectId, "se" to season, "ep" to 1)
                     )
+                    if (payloadHasDecoy(fb)) sawDecoy = true
                     val fbParsed = parsePlayInfo(fb)
                     if (fbParsed.streams.isNotEmpty()) result = fbParsed
                 }
@@ -317,11 +365,12 @@ class MovieBoxApi(
             // Fallback 3: /resource direct links
             if (result.streams.isEmpty()) {
                 val dlRes = runCatching {
-                    getDownloadResources(
+                    fetchRawDownloadResources(
                         subjectId = subjectId,
                         season = season,
                         epFrom = if (episode == 0) 1 else episode,
-                        epTo = if (episode == 0) 1 else episode
+                        epTo = if (episode == 0) 1 else episode,
+                        resolution = 0
                     )
                 }.getOrNull().orEmpty()
                 if (dlRes.isNotEmpty()) {
@@ -346,16 +395,29 @@ class MovieBoxApi(
                 }
             }
 
+            if (result.streams.isEmpty()) {
+                if (sawDecoy) {
+                    throw KinoException(
+                        KinoErrorCode.ERR_DECOY_ONLY,
+                        "Upstream returned only update-decoy streams for S$season·E$episode"
+                    )
+                }
+                throw KinoException(
+                    KinoErrorCode.ERR_STREAM_NOT_FOUND,
+                    "No playable streams available for S$season·E$episode"
+                )
+            }
+
             result
         }
 
-    suspend fun getDownloadResources(
+    private fun fetchRawDownloadResources(
         subjectId: String,
-        season: Int = 1,
-        epFrom: Int = 1,
-        epTo: Int = 10,
-        resolution: Int = 0
-    ): List<DownloadResource> = withContext(Dispatchers.IO) {
+        season: Int,
+        epFrom: Int,
+        epTo: Int,
+        resolution: Int
+    ): List<DownloadResource> {
         val json = executeRequest(
             method = "GET",
             path = "/wefeed-mobile-bff/subject-api/resource",
@@ -373,20 +435,39 @@ class MovieBoxApi(
                 "epTo" to epTo
             )
         )
-        val parsed = parseDownloadResources(json, season)
+        return parseDownloadResources(json, season)
+    }
+
+    suspend fun getDownloadResources(
+        subjectId: String,
+        season: Int = 1,
+        epFrom: Int = 1,
+        epTo: Int = 10,
+        resolution: Int = 0
+    ): List<DownloadResource> = withContext(Dispatchers.IO) {
+        val parsed = runCatching {
+            fetchRawDownloadResources(subjectId, season, epFrom, epTo, resolution)
+        }.getOrNull().orEmpty()
         if (parsed.isNotEmpty()) return@withContext parsed
 
         // Fallback to play-info streams (direct MP4 / decrypted cookie URLs)
-        val play = runCatching {
-            val fb = executeRequest(
-                method = "GET",
-                path = "/wefeed-mobile-bff/subject-api/play-info",
-                params = mapOf("subjectId" to subjectId, "se" to season, "ep" to epFrom)
-            )
-            parsePlayInfo(fb).streams
-        }.getOrNull().orEmpty()
+        val playInfo = runCatching { getPlayInfo(subjectId, season, epFrom) }.getOrNull()
+        val streams = playInfo?.streams.orEmpty()
+        if (streams.isNotEmpty()) {
+            return@withContext streams.map {
+                DownloadResource(
+                    url = it.url,
+                    resolution = it.resolution,
+                    sizeBytes = it.sizeBytes,
+                    season = season,
+                    episode = epFrom,
+                    cookie = it.cookie
+                )
+            }
+        }
 
-        play.map {
+        // Final fallback: /subject-api/get resourceDetectors
+        fetchResourceDetectorsAsStreams(subjectId).map {
             DownloadResource(
                 url = it.url,
                 resolution = it.resolution,
@@ -396,6 +477,16 @@ class MovieBoxApi(
                 cookie = it.cookie
             )
         }
+    }
+
+    private fun payloadHasDecoy(root: JSONObject): Boolean {
+        val data = root.optJSONObject("data") ?: root
+        val arr = data.optJSONArray("streams") ?: return false
+        for (i in 0 until arr.length()) {
+            val url = arr.optJSONObject(i)?.optString("url")
+            if (isDecoyUrl(url)) return true
+        }
+        return false
     }
 
     private fun fetchResourceDetectorsAsStreams(subjectId: String): List<StreamSource> {

@@ -226,6 +226,41 @@ class DownloadEngineTest {
             resolution = "720p"
         )
         assertEquals("Severance.S01E04.720p.mp4", epPath.name)
-        assertEquals("S01", epPath.parentFile.name)
+        assertEquals("S01", epPath.parentFile?.name)
+    }
+
+    @Test
+    fun http429_returnsTypedErrCdn429_andDoesNotSendRefererHeader() {
+        val server = ServerSocket(0)
+        val port = server.localPort
+        var seenReferer: String? = null
+        val serverThread = thread {
+            server.accept().use { sock ->
+                val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
+                val headers = readHttpHeaders(reader)
+                seenReferer = headers["referer"]
+                val out = sock.getOutputStream()
+                out.write("HTTP/1.1 429 Too Many Requests\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray())
+                out.flush()
+            }
+        }
+
+        try {
+            val engine = DownloadEngine()
+            val partFile = File(tempFolder.root, "rate.mp4.part")
+            val destFile = File(tempFolder.root, "rate.mp4")
+
+            val result = engine.downloadFile(
+                url = "http://127.0.0.1:$port/rate.mp4",
+                partFile = partFile,
+                destFile = destFile
+            )
+            assertTrue(result is DownloadResult.Failed)
+            assertTrue((result as DownloadResult.Failed).reason.startsWith("ERR_CDN_429"))
+            assertEquals(null, seenReferer)
+        } finally {
+            server.close()
+            serverThread.join(3000)
+        }
     }
 }

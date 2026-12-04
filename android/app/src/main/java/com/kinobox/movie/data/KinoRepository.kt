@@ -1,0 +1,170 @@
+package com.kinobox.movie.data
+
+import com.kinobox.movie.data.api.HomeFeed
+import com.kinobox.movie.data.api.KinoException
+import com.kinobox.movie.data.api.MovieBoxApi
+import com.kinobox.movie.data.api.SeasonInfo
+import com.kinobox.movie.data.api.SubjectItem
+import com.kinobox.movie.data.local.CacheDao
+import com.kinobox.movie.data.local.CachedFeedEntity
+import com.kinobox.movie.data.local.CachedSubjectEntity
+import com.kinobox.movie.data.local.FeedCacheSerializer
+import com.kinobox.movie.data.local.WatchlistDao
+import com.kinobox.movie.data.local.WatchlistEntity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
+
+data class SubjectDetailBundle(
+    val subject: SubjectItem?,
+    val seasons: List<SeasonInfo>,
+    val error: String? = null
+)
+
+class KinoRepository(
+    private val api: MovieBoxApi,
+    private val cacheDao: CacheDao,
+    private val watchlistDao: WatchlistDao
+) {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val detailMemoryCache = ConcurrentHashMap<String, SubjectDetailBundle>()
+
+    private val _homeFeed = MutableStateFlow<HomeFeed?>(null)
+    val homeFeed: StateFlow<HomeFeed?> = _homeFeed.asStateFlow()
+
+    private val _isHomeLoading = MutableStateFlow(true)
+    val isHomeLoading: StateFlow<Boolean> = _isHomeLoading.asStateFlow()
+
+    private val _homeError = MutableStateFlow<String?>(null)
+    val homeError: StateFlow<String?> = _homeError.asStateFlow()
+
+    private val _suggestions = MutableStateFlow<List<SubjectItem>>(emptyList())
+    val suggestions: StateFlow<List<SubjectItem>> = _suggestions.asStateFlow()
+
+    @Volatile
+    private var feedLoadedOnce = false
+
+    val watchlistFlow: Flow<List<WatchlistEntity>> = watchlistDao.observeAll()
+
+    fun observeInWatchlist(subjectId: String): Flow<Boolean> = watchlistDao.observeExists(subjectId)
+
+    suspend fun toggleWatchlist(item: SubjectItem, currentlyInList: Boolean) {
+        if (currentlyInList) {
+            watchlistDao.remove(item.subjectId)
+        } else {
+            watchlistDao.add(
+                WatchlistEntity(
+                    subjectId = item.subjectId,
+                    title = item.title,
+                    coverUrl = item.coverUrl,
+                    backdropUrl = item.backdropUrl,
+                    subjectType = item.subjectType,
+                    releaseYear = item.releaseYear,
+                    rating = item.rating
+                )
+            )
+        }
+    }
+
+    fun ensureHomeLoaded(forceRefresh: Boolean = false) {
+        if (feedLoadedOnce && !forceRefresh && _homeFeed.value != null) return
+        scope.launch {
+            // 1. Read Room disk cache first (< 30ms cold start!)
+            if (_homeFeed.value == null) {
+                val cached = cacheDao.getFeed("home_tab_1")?.let { FeedCacheSerializer.fromJson(it.payloadJson) }
+                if (cached != null && (cached.hero != null || cached.sections.isNotEmpty())) {
+                    _homeFeed.value = cached
+                    _isHomeLoading.value = false
+                } else {
+                    _isHomeLoading.value = true
+                }
+            }
+
+            // 2. Refresh live feed in background
+            _homeError.value = null
+            try {
+                val fresh = api.getHomeTab(tabId = 1, version = "0")
+                _homeFeed.value = fresh
+                feedLoadedOnce = true
+                cacheDao.upsertFeed(
+                    CachedFeedEntity(
+                        cacheKey = "home_tab_1",
+                        payloadJson = FeedCacheSerializer.toJson(fresh)
+                    )
+                )
+                val allSubjects = buildList {
+                    fresh.hero?.let(::add)
+                    fresh.sections.forEach { addAll(it.items) }
+                }.distinctBy { it.subjectId }
+                if (allSubjects.isNotEmpty()) {
+                    cacheDao.upsertSubjects(allSubjects.map { CachedSubjectEntity.from(it) })
+                }
+            } catch (e: KinoException) {
+                _homeError.value = e.displayMessage
+            } catch (e: Exception) {
+                _homeError.value = e.message ?: "Unable to reach MovieBox reel"
+            } finally {
+                _isHomeLoading.value = false
+            }
+        }
+    }
+
+    fun ensureSuggestionsLoaded() {
+        if (_suggestions.value.isNotEmpty()) return
+        scope.launch {
+            runCatching { api.getTrendingSuggestions() }.getOrNull()?.let { list ->
+                if (list.isNotEmpty()) {
+                    _suggestions.value = list
+                }
+            }
+        }
+    }
+
+    suspend fun getDetailFast(subjectId: String): SubjectDetailBundle {
+        // 1. Instant memory hit (< 1ms)
+        detailMemoryCache[subjectId]?.let { cached ->
+            if (cached.subject != null && cached.subject.description.isNotBlank()) {
+                return cached
+            }
+        }
+
+        // 2. Room disk cache hit (< 15ms)
+        val disk = cacheDao.getSubject(subjectId)
+        val diskBundle = disk?.let {
+            SubjectDetailBundle(subject = it.toSubjectItem(), seasons = it.toSeasons())
+        }
+        if (diskBundle != null && diskBundle.subject != null &&
+            diskBundle.subject.description.isNotBlank() &&
+            (!diskBundle.subject.isSeries || diskBundle.seasons.isNotEmpty())
+        ) {
+            detailMemoryCache[subjectId] = diskBundle
+            return diskBundle
+        }
+
+        // 3. Network fetch + persist synopsis/seasons to cache
+        return try {
+            val detail = api.getSubjectDetail(subjectId) ?: diskBundle?.subject
+            val seasons = if (detail?.isSeries == true) {
+                runCatching { api.getSeasonInfo(subjectId) }.getOrDefault(diskBundle?.seasons.orEmpty())
+            } else {
+                emptyList()
+            }
+            if (detail != null) {
+                cacheDao.upsertSubject(CachedSubjectEntity.from(detail, seasons))
+            }
+            SubjectDetailBundle(subject = detail, seasons = seasons).also {
+                if (detail != null) detailMemoryCache[subjectId] = it
+            }
+        } catch (e: KinoException) {
+            diskBundle ?: SubjectDetailBundle(null, emptyList(), e.displayMessage)
+        } catch (e: Exception) {
+            diskBundle ?: SubjectDetailBundle(null, emptyList(), e.message ?: "Failed to load details")
+        }
+    }
+}

@@ -51,9 +51,12 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.kinobox.movie.data.api.KinoErrorCode
+import com.kinobox.movie.data.api.KinoException
 import com.kinobox.movie.data.api.MovieBoxApi
 import com.kinobox.movie.data.api.MovieBoxConstants
 import com.kinobox.movie.data.local.WatchProgressDao
@@ -124,26 +127,31 @@ fun PlayerScreen(
                     streamCookie = best.cookie
                     best.url
                 } else {
-                    errorMsg = "No playable stream returned"
+                    errorMsg = "${KinoErrorCode.ERR_STREAM_NOT_FOUND.code}: No playable stream returned"
                     null
                 }
+            } catch (e: KinoException) {
+                errorMsg = e.displayMessage
+                null
             } catch (e: Exception) {
-                errorMsg = e.message ?: "Failed to load stream"
+                errorMsg = "${KinoErrorCode.ERR_API_HTTP.code}: ${e.message ?: "Failed to load stream"}"
                 null
             }
         }
 
         if (resolvedUrl != null) {
             streamUrl = resolvedUrl
+            // Never send Referer to bcdn.hakunaymatata.com (triggers HTTP 429 CDN block)
             val headers = mutableMapOf(
-                "User-Agent" to MovieBoxConstants.USER_AGENT,
-                "Referer" to "${MovieBoxConstants.DEFAULT_API_HOST}/"
+                "User-Agent" to MovieBoxConstants.USER_AGENT
             )
             if (!streamCookie.isNullOrBlank()) {
                 headers["Cookie"] = streamCookie
             }
             val httpFactory = DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(15000)
+                .setReadTimeoutMs(20000)
                 .setDefaultRequestProperties(headers)
             val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
             val mediaSource = DefaultMediaSourceFactory(dataSourceFactory)
@@ -187,7 +195,27 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
-                errorMsg = error.localizedMessage ?: "Playback failed"
+                val typedCode = when (error.errorCode) {
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> KinoErrorCode.ERR_NET_OFFLINE
+                    PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> KinoErrorCode.ERR_NET_TIMEOUT
+                    PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> {
+                        val cause = error.cause
+                        val httpCode = (cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode
+                        when (httpCode) {
+                            429 -> KinoErrorCode.ERR_CDN_429
+                            403 -> KinoErrorCode.ERR_CDN_403
+                            else -> KinoErrorCode.ERR_API_HTTP
+                        }
+                    }
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED,
+                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED,
+                    PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED,
+                    PlaybackException.ERROR_CODE_PARSING_MANIFEST_UNSUPPORTED -> KinoErrorCode.ERR_MANIFEST_PARSE
+                    PlaybackException.ERROR_CODE_DECODER_INIT_FAILED,
+                    PlaybackException.ERROR_CODE_DECODING_FAILED -> KinoErrorCode.ERR_PLAYER_CODEC
+                    else -> KinoErrorCode.ERR_MANIFEST_PARSE
+                }
+                errorMsg = "${typedCode.code}: ${error.localizedMessage ?: "Playback failed"}"
             }
         }
         exoPlayer.addListener(listener)

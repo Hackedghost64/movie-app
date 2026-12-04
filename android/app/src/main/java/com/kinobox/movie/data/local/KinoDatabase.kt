@@ -6,13 +6,21 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 
 @Database(
-    entities = [WatchProgressEntity::class, DownloadEntity::class],
-    version = 2,
+    entities = [
+        WatchProgressEntity::class,
+        DownloadEntity::class,
+        CachedFeedEntity::class,
+        CachedSubjectEntity::class,
+        WatchlistEntity::class
+    ],
+    version = 3,
     exportSchema = false
 )
 abstract class KinoDatabase : RoomDatabase() {
     abstract fun watchProgressDao(): WatchProgressDao
     abstract fun downloadDao(): DownloadDao
+    abstract fun cacheDao(): CacheDao
+    abstract fun watchlistDao(): WatchlistDao
 
     companion object {
         @Volatile

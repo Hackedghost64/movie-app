@@ -236,7 +236,7 @@ class DownloadManager(
                 destFile = destFile,
                 cookie = next.cookie,
                 isPausedByUser = { pausedByUserIds.contains(next.id) || cancelledIds.contains(next.id) },
-                isOnline = { networkMonitor.isOnline.value },
+                isOnline = { networkMonitor.refreshNow() },
                 onProgress = { downloaded, total, speed ->
                     _notificationState.value = DownloadNotificationState(
                         activeTitle = label,

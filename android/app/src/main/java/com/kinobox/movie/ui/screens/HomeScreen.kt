@@ -1,6 +1,6 @@
 package com.kinobox.movie.ui.screens
 
-import androidx.compose.foundation.Image
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -17,41 +17,50 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
-import com.kinobox.movie.R
-import com.kinobox.movie.data.api.HomeFeed
-import com.kinobox.movie.data.api.MovieBoxApi
+import com.kinobox.movie.data.KinoRepository
 import com.kinobox.movie.data.api.SubjectItem
 import com.kinobox.movie.data.local.WatchProgressDao
 import com.kinobox.movie.data.local.WatchProgressEntity
 import com.kinobox.movie.ui.components.CinemaPosterCard
+import com.kinobox.movie.ui.components.HomeFeedSkeleton
+import com.kinobox.movie.ui.components.KinoLogoMark
 import com.kinobox.movie.ui.components.TechBadge
 import com.kinobox.movie.ui.components.formatDurationMs
 import com.kinobox.movie.ui.theme.KinoBorder
@@ -60,34 +69,33 @@ import com.kinobox.movie.ui.theme.KinoGold
 import com.kinobox.movie.ui.theme.KinoIvory
 import com.kinobox.movie.ui.theme.KinoSignal
 import com.kinobox.movie.ui.theme.KinoSlate
+import com.kinobox.movie.ui.theme.KinoSquircleShape
 import com.kinobox.movie.ui.theme.KinoSurface
 import com.kinobox.movie.ui.theme.KinoTechMono
 import com.kinobox.movie.ui.theme.KinoTypography
 import com.kinobox.movie.ui.theme.KinoVoid
+import kotlinx.coroutines.launch
 
 @Composable
 fun HomeScreen(
-    api: MovieBoxApi,
+    repository: KinoRepository,
     watchProgressDao: WatchProgressDao,
+    listState: LazyListState = rememberLazyListState(),
     onOpenDetail: (String) -> Unit,
+    onPlayHero: (SubjectItem) -> Unit,
     onResumePlayback: (WatchProgressEntity) -> Unit
 ) {
-    var feed by remember { mutableStateOf<HomeFeed?>(null) }
-    var isLoading by remember { mutableStateOf(true) }
-    var errorMsg by remember { mutableStateOf<String?>(null) }
-    var reloadNonce by remember { mutableIntStateOf(0) }
+    val feed by repository.homeFeed.collectAsState()
+    val isLoading by repository.isHomeLoading.collectAsState()
+    val errorMsg by repository.homeError.collectAsState()
     val continueWatching by watchProgressDao.observeRecent().collectAsState(initial = emptyList())
+    val watchlist by repository.watchlistFlow.collectAsState(initial = emptyList())
 
-    LaunchedEffect(reloadNonce) {
-        isLoading = true
-        errorMsg = null
-        try {
-            feed = api.getHomeTab(tabId = 1, version = "0")
-        } catch (e: Exception) {
-            errorMsg = e.message ?: "Unable to reach MovieBox reel"
-        } finally {
-            isLoading = false
-        }
+    var activeFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, FILMS, SERIES, MY_LIST
+    val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        repository.ensureHomeLoaded()
     }
 
     Box(
@@ -96,142 +104,222 @@ fun HomeScreen(
             .background(KinoVoid)
     ) {
         if (isLoading && feed == null) {
-            Column(
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(horizontal = 32.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Image(
-                    painter = painterResource(id = R.drawable.kino_logo),
-                    contentDescription = "KinoBox",
-                    modifier = Modifier
-                        .size(92.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                )
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = "KINOBOX",
-                    style = KinoTypography.headlineMedium,
-                    color = KinoIvory
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "35MM PROJECTION BOOTH",
-                    style = KinoTechMono,
-                    color = KinoGold
-                )
-                Spacer(modifier = Modifier.height(20.dp))
-                LinearProgressIndicator(
-                    modifier = Modifier
-                        .width(180.dp)
-                        .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp)),
-                    color = KinoGold,
-                    trackColor = KinoElevated
-                )
-            }
+            HomeFeedSkeleton()
         } else {
-            val sections = feed?.sections.orEmpty()
-            val hasFeedContent = feed?.hero != null || sections.isNotEmpty()
+            val rawSections = feed?.sections.orEmpty()
+            val filteredSections = remember(rawSections, activeFilter) {
+                when (activeFilter) {
+                    "FILMS" -> rawSections.mapNotNull { sec ->
+                        val items = sec.items.filter { !it.isSeries }
+                        if (items.isEmpty()) null else sec.copy(items = items)
+                    }
+                    "SERIES" -> rawSections.mapNotNull { sec ->
+                        val items = sec.items.filter { it.isSeries }
+                        if (items.isEmpty()) null else sec.copy(items = items)
+                    }
+                    "MY_LIST" -> emptyList()
+                    else -> rawSections
+                }
+            }
+            val heroItem = remember(feed, activeFilter, watchlist) {
+                when (activeFilter) {
+                    "FILMS" -> filteredSections.firstOrNull()?.items?.firstOrNull() ?: feed?.hero
+                    "SERIES" -> filteredSections.firstOrNull()?.items?.firstOrNull() ?: feed?.hero
+                    "MY_LIST" -> watchlist.firstOrNull()?.toSubjectItem()
+                    else -> feed?.hero ?: rawSections.firstOrNull()?.items?.firstOrNull()
+                }
+            }
+            val inWatchlist = heroItem != null && watchlist.any { it.subjectId == heroItem.subjectId }
+            val hasFeedContent = heroItem != null || filteredSections.isNotEmpty() || watchlist.isNotEmpty()
+
             LazyColumn(
+                state = listState,
                 modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(bottom = 24.dp)
+                contentPadding = PaddingValues(bottom = 18.dp)
             ) {
-                item {
-                    Row(
+                // Netflix 2026-style minimal top header + category pills
+                item(key = "header_bar") {
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Image(
-                                painter = painterResource(id = R.drawable.kino_logo),
-                                contentDescription = "KinoBox Logo",
-                                modifier = Modifier
-                                    .size(30.dp)
-                                    .clip(RoundedCornerShape(7.dp))
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                KinoLogoMark(size = 28.dp)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "KINOBOX",
+                                    color = KinoIvory,
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 2.sp
+                                )
+                            }
                             Text(
-                                text = "KINOBOX",
-                                style = KinoTypography.titleMedium,
-                                color = KinoIvory
+                                text = "STREAM · SAVE",
+                                style = KinoTechMono,
+                                color = KinoSlate
                             )
                         }
-                        TechBadge(text = "35MM VAULT", accent = KinoGold)
-                    }
-                }
-
-                feed?.hero?.let { hero ->
-                    item {
-                        HeroSpotlight(hero = hero, onClick = { onOpenDetail(hero.subjectId) })
-                    }
-                }
-
-                if (!hasFeedContent) {
-                    item {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(24.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(KinoSurface)
-                                .border(1.dp, KinoSignal.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
-                                .padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "PROJECTION FEED UNAVAILABLE",
-                                style = KinoTechMono,
-                                color = KinoSignal
+                        Spacer(modifier = Modifier.height(8.dp))
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val chips = listOf(
+                                "ALL" to "For You",
+                                "FILMS" to "Movies",
+                                "SERIES" to "Series",
+                                "MY_LIST" to "My List"
                             )
-                            Text(
-                                text = errorMsg ?: "No titles returned from upstream reel. Check your connection and retry.",
-                                style = KinoTypography.bodyMedium,
-                                color = KinoIvory
-                            )
-                            Button(
-                                onClick = { reloadNonce += 1 },
-                                colors = ButtonDefaults.buttonColors(
-                                    containerColor = KinoGold,
-                                    contentColor = KinoVoid
-                                ),
-                                shape = RoundedCornerShape(6.dp)
-                            ) {
-                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text("RETRY REEL", style = KinoTechMono.copy(color = KinoVoid))
+                            items(chips) { (key, label) ->
+                                val selected = activeFilter == key
+                                FilterChip(
+                                    selected = selected,
+                                    onClick = { activeFilter = key },
+                                    shape = KinoSquircleShape(14.dp),
+                                    label = {
+                                        Text(
+                                            text = label,
+                                            style = KinoTypography.labelLarge
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = KinoIvory,
+                                        selectedLabelColor = KinoVoid,
+                                        containerColor = KinoElevated,
+                                        labelColor = KinoIvory
+                                    ),
+                                    border = FilterChipDefaults.filterChipBorder(
+                                        enabled = true,
+                                        selected = selected,
+                                        borderColor = KinoBorder,
+                                        selectedBorderColor = KinoIvory
+                                    )
+                                )
                             }
                         }
                     }
                 }
 
-                if (continueWatching.isNotEmpty()) {
-                    item {
-                        SectionHeader(title = "CONTINUE WATCHING")
+                // Netflix-style compact framed G2-squircle Hero Poster Card
+                if (heroItem != null) {
+                    item(key = "hero_card") {
+                        NetflixFramedHeroCard(
+                            hero = heroItem,
+                            inWatchlist = inWatchlist,
+                            onOpenDetail = { onOpenDetail(heroItem.subjectId) },
+                            onPlay = { onPlayHero(heroItem) },
+                            onToggleWatchlist = {
+                                scope.launch {
+                                    repository.toggleWatchlist(heroItem, inWatchlist)
+                                }
+                            }
+                        )
+                    }
+                }
+
+                if (!hasFeedContent && errorMsg != null) {
+                    item(key = "error_card") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 12.dp)
+                                .clip(KinoSquircleShape(14.dp))
+                                .background(KinoSurface)
+                                .border(1.dp, KinoSignal.copy(alpha = 0.45f), KinoSquircleShape(14.dp))
+                                .padding(16.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = errorMsg ?: "ERR_API_HTTP: Feed unavailable",
+                                style = KinoTypography.bodyMedium,
+                                color = KinoSignal
+                            )
+                            Button(
+                                onClick = { repository.ensureHomeLoaded(forceRefresh = true) },
+                                shape = KinoSquircleShape(10.dp),
+                                colors = ButtonDefaults.buttonColors(containerColor = KinoGold, contentColor = KinoVoid)
+                            ) {
+                                Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Retry", style = KinoTypography.labelLarge.copy(color = KinoVoid))
+                            }
+                        }
+                    }
+                }
+
+                if (watchlist.isNotEmpty()) {
+                    item(key = "my_list_row") {
+                        SectionHeader(title = "My List")
                         LazyRow(
                             contentPadding = PaddingValues(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(continueWatching, key = { it.key }) { progress ->
+                            items(watchlist, key = { "wl_${it.subjectId}" }) { wl ->
+                                CinemaPosterCard(
+                                    item = wl.toSubjectItem(),
+                                    onClick = { onOpenDetail(wl.subjectId) }
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+                }
+
+                if (activeFilter == "MY_LIST" && watchlist.isEmpty()) {
+                    item(key = "my_list_empty") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(24.dp)
+                                .clip(KinoSquircleShape(16.dp))
+                                .background(KinoSurface)
+                                .padding(20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text("Your My List is empty", style = KinoTypography.titleMedium, color = KinoIvory)
+                                Spacer(modifier = Modifier.height(4.dp))
+                                Text("Tap + My List on any movie or series to save it here.", style = KinoTypography.bodySmall, color = KinoSlate)
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Button(
+                                    onClick = { activeFilter = "ALL" },
+                                    shape = KinoSquircleShape(10.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = KinoGold, contentColor = KinoVoid)
+                                ) {
+                                    Text("Browse Titles", style = KinoTypography.labelLarge.copy(color = KinoVoid))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (continueWatching.isNotEmpty() && activeFilter != "MY_LIST") {
+                    item(key = "continue_row") {
+                        SectionHeader(title = "Continue Watching")
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(continueWatching, key = { "cw_${it.key}" }) { progress ->
                                 ContinueWatchingCard(
                                     item = progress,
                                     onClick = { onResumePlayback(progress) }
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(20.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                     }
                 }
 
-                items(sections, key = { it.title }) { section ->
-                    SectionHeader(title = section.title.uppercase())
+                items(filteredSections, key = { it.title }) { section ->
+                    SectionHeader(title = section.title)
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(section.items, key = { "${section.title}_${it.subjectId}" }) { subject ->
                             CinemaPosterCard(
@@ -240,7 +328,7 @@ fun HomeScreen(
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(22.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
                 }
             }
         }
@@ -248,15 +336,26 @@ fun HomeScreen(
 }
 
 @Composable
-private fun HeroSpotlight(hero: SubjectItem, onClick: () -> Unit) {
+private fun NetflixFramedHeroCard(
+    hero: SubjectItem,
+    inWatchlist: Boolean,
+    onOpenDetail: () -> Unit,
+    onPlay: () -> Unit,
+    onToggleWatchlist: () -> Unit
+) {
+    val cardShape = KinoSquircleShape(20.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 4.dp)
             .height(340.dp)
-            .clickable(onClick = onClick)
+            .clip(cardShape)
+            .background(KinoSurface)
+            .border(1.dp, KinoBorder, cardShape)
+            .clickable(onClick = onOpenDetail)
     ) {
         AsyncImage(
-            model = hero.backdropUrl.ifBlank { hero.coverUrl },
+            model = hero.coverUrl.ifBlank { hero.backdropUrl },
             contentDescription = hero.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
@@ -267,57 +366,77 @@ private fun HeroSpotlight(hero: SubjectItem, onClick: () -> Unit) {
                 .background(
                     Brush.verticalGradient(
                         colors = listOf(
+                            Color.Transparent,
                             KinoVoid.copy(alpha = 0.25f),
-                            KinoVoid.copy(alpha = 0.6f),
-                            KinoVoid
+                            KinoVoid.copy(alpha = 0.94f)
                         )
                     )
                 )
         )
         Column(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(horizontal = 16.dp, vertical = 18.dp)
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TechBadge(text = "35MM FEATURED", accent = KinoGold)
-                if (hero.releaseYear.isNotBlank()) {
-                    TechBadge(text = hero.releaseYear, accent = KinoIvory)
-                }
-                if (hero.rating.isNotBlank()) {
-                    TechBadge(text = "★ ${hero.rating}", accent = KinoGold)
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 text = hero.title,
-                style = KinoTypography.displaySmall,
+                style = KinoTypography.headlineSmall,
                 color = KinoIvory,
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (hero.description.isNotBlank()) {
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = hero.description,
-                    style = KinoTypography.bodySmall,
-                    color = KinoSlate,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
+            val meta = listOfNotNull(
+                hero.releaseYear.takeIf { it.isNotBlank() },
+                hero.genre.split(",").firstOrNull()?.trim()?.takeIf { it.isNotBlank() },
+                hero.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }
+            ).joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(text = meta, style = KinoTechMono, color = KinoSlate, maxLines = 1)
             }
-            Spacer(modifier = Modifier.height(12.dp))
-            Button(
-                onClick = onClick,
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = KinoGold,
-                    contentColor = KinoVoid
-                ),
-                shape = RoundedCornerShape(6.dp)
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(text = "OPEN REEL", style = KinoTechMono.copy(color = KinoVoid))
+                Button(
+                    onClick = onPlay,
+                    shape = KinoSquircleShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = KinoIvory, contentColor = KinoVoid),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                ) {
+                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text("Play", style = KinoTypography.labelLarge.copy(color = KinoVoid))
+                }
+                OutlinedButton(
+                    onClick = onToggleWatchlist,
+                    shape = KinoSquircleShape(10.dp),
+                    border = BorderStroke(1.dp, KinoBorder),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = KinoElevated.copy(alpha = 0.9f),
+                        contentColor = KinoIvory
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(40.dp)
+                ) {
+                    Icon(
+                        if (inWatchlist) Icons.Default.Check else Icons.Default.Add,
+                        contentDescription = null,
+                        tint = if (inWatchlist) KinoGold else KinoIvory,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = if (inWatchlist) "In My List" else "My List",
+                        style = KinoTypography.labelLarge
+                    )
+                }
             }
         }
     }
@@ -328,20 +447,15 @@ private fun SectionHeader(title: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .width(3.dp)
-                .height(14.dp)
-                .background(KinoGold)
-        )
-        Spacer(modifier = Modifier.width(8.dp))
         Text(
             text = title,
-            style = KinoTechMono,
-            color = KinoIvory
+            style = KinoTypography.titleMedium,
+            color = KinoIvory,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -354,19 +468,20 @@ private fun ContinueWatchingCard(
     val fraction = if (item.durationMs > 0L) {
         (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
+    val shape = KinoSquircleShape(12.dp)
 
     Column(
         modifier = Modifier
-            .width(196.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .width(156.dp)
+            .clip(shape)
             .background(KinoSurface)
-            .border(1.dp, KinoBorder, RoundedCornerShape(8.dp))
+            .border(0.8.dp, KinoBorder, shape)
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(110.dp)
+                .height(88.dp)
                 .background(KinoElevated)
         ) {
             AsyncImage(
@@ -378,45 +493,45 @@ private fun ContinueWatchingCard(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(KinoVoid.copy(alpha = 0.3f))
+                    .background(KinoVoid.copy(alpha = 0.25f))
             )
             val badge = if (item.season > 0 || item.episode > 0) {
                 "S%02d·E%02d".format(item.season, item.episode)
             } else {
-                "FILM"
+                "RESUME"
             }
             TechBadge(
                 text = badge,
                 accent = KinoGold,
-                background = KinoVoid.copy(alpha = 0.85f),
+                background = KinoVoid.copy(alpha = 0.84f),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(6.dp)
+                    .padding(5.dp)
             )
             TechBadge(
                 text = formatDurationMs(item.positionMs),
                 accent = KinoIvory,
-                background = KinoVoid.copy(alpha = 0.85f),
+                background = KinoVoid.copy(alpha = 0.84f),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(6.dp)
+                    .padding(5.dp)
             )
         }
         LinearProgressIndicator(
             progress = { fraction },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(3.dp),
+                .height(2.5.dp),
             color = KinoGold,
             trackColor = KinoElevated
         )
         Text(
             text = item.title,
-            style = KinoTypography.bodyMedium,
+            style = KinoTypography.bodySmall,
             color = KinoIvory,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
         )
     }
 }

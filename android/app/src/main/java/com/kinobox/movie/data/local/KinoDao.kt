@@ -59,3 +59,36 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE id = :id")
     suspend fun deleteById(id: String)
 }
+
+@Dao
+interface CacheDao {
+    @Query("SELECT * FROM cached_feeds WHERE cacheKey = :key LIMIT 1")
+    suspend fun getFeed(key: String): CachedFeedEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertFeed(entity: CachedFeedEntity)
+
+    @Query("SELECT * FROM cached_subjects WHERE subjectId = :subjectId LIMIT 1")
+    suspend fun getSubject(subjectId: String): CachedSubjectEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSubject(entity: CachedSubjectEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertSubjects(entities: List<CachedSubjectEntity>)
+}
+
+@Dao
+interface WatchlistDao {
+    @Query("SELECT * FROM watchlist ORDER BY addedAt DESC")
+    fun observeAll(): Flow<List<WatchlistEntity>>
+
+    @Query("SELECT EXISTS(SELECT 1 FROM watchlist WHERE subjectId = :subjectId)")
+    fun observeExists(subjectId: String): Flow<Boolean>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun add(entity: WatchlistEntity)
+
+    @Query("DELETE FROM watchlist WHERE subjectId = :subjectId")
+    suspend fun remove(subjectId: String)
+}

@@ -1,5 +1,6 @@
 package com.kinobox.movie.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,16 +19,16 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CheckboxDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -37,6 +38,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -48,23 +50,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.kinobox.movie.data.KinoRepository
 import com.kinobox.movie.data.api.EpisodeItem
+import com.kinobox.movie.data.api.KinoErrorCode
+import com.kinobox.movie.data.api.KinoException
 import com.kinobox.movie.data.api.MovieBoxApi
 import com.kinobox.movie.data.api.SeasonInfo
 import com.kinobox.movie.data.api.SubjectItem
 import com.kinobox.movie.data.download.DownloadManager
 import com.kinobox.movie.data.download.DownloadRequest
+import com.kinobox.movie.ui.components.KinoShimmerBrush
 import com.kinobox.movie.ui.components.TechBadge
 import com.kinobox.movie.ui.theme.KinoBorder
 import com.kinobox.movie.ui.theme.KinoElevated
 import com.kinobox.movie.ui.theme.KinoGold
 import com.kinobox.movie.ui.theme.KinoIvory
+import com.kinobox.movie.ui.theme.KinoSignal
 import com.kinobox.movie.ui.theme.KinoSlate
+import com.kinobox.movie.ui.theme.KinoSquircleShape
 import com.kinobox.movie.ui.theme.KinoSurface
 import com.kinobox.movie.ui.theme.KinoTechMono
 import com.kinobox.movie.ui.theme.KinoTypography
@@ -75,6 +82,7 @@ import kotlinx.coroutines.launch
 fun DetailScreen(
     subjectId: String,
     api: MovieBoxApi,
+    repository: KinoRepository,
     downloadManager: DownloadManager,
     onBack: () -> Unit,
     onPlay: (subjectId: String, title: String, coverUrl: String, subjectType: Int, season: Int, episode: Int) -> Unit,
@@ -86,20 +94,20 @@ fun DetailScreen(
     val selectedEpisodeNumbers = remember { mutableStateListOf<Int>() }
     var isLoading by remember { mutableStateOf(true) }
     var isQueueing by remember { mutableStateOf(false) }
+    var actionError by remember { mutableStateOf<String?>(null) }
+    val inWatchlist by repository.observeInWatchlist(subjectId).collectAsState(initial = false)
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(subjectId) {
         isLoading = true
-        try {
-            val detail = api.getSubjectDetail(subjectId)
-            subject = detail
-            if (detail?.isSeries == true) {
-                seasons = api.getSeasonInfo(subjectId)
-            }
-        } catch (_: Exception) {
-        } finally {
-            isLoading = false
+        actionError = null
+        val bundle = repository.getDetailFast(subjectId)
+        subject = bundle.subject
+        seasons = bundle.seasons
+        if (bundle.subject == null && bundle.error != null) {
+            actionError = bundle.error
         }
+        isLoading = false
     }
 
     val currentSeason = seasons.getOrNull(selectedSeasonIdx)
@@ -109,8 +117,8 @@ fun DetailScreen(
             .fillMaxSize()
             .background(KinoVoid)
     ) {
-        if (isLoading) {
-            CircularProgressIndicator(color = KinoGold, modifier = Modifier.align(Alignment.Center))
+        if (isLoading && subject == null) {
+            DetailSkeleton()
         } else {
             val item = subject
             LazyColumn(
@@ -121,7 +129,7 @@ fun DetailScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(280.dp)
+                            .height(250.dp)
                     ) {
                         AsyncImage(
                             model = item?.backdropUrl?.ifBlank { item.coverUrl },
@@ -134,7 +142,7 @@ fun DetailScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(KinoVoid.copy(alpha = 0.4f), KinoVoid)
+                                        listOf(KinoVoid.copy(alpha = 0.25f), KinoVoid)
                                     )
                                 )
                         )
@@ -143,8 +151,8 @@ fun DetailScreen(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
                                 .padding(12.dp)
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(KinoVoid.copy(alpha = 0.7f))
+                                .clip(KinoSquircleShape(12.dp))
+                                .background(KinoVoid.copy(alpha = 0.72f))
                         ) {
                             Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = KinoIvory)
                         }
@@ -159,35 +167,68 @@ fun DetailScreen(
                                 if (item.releaseYear.isNotBlank()) TechBadge(text = item.releaseYear, accent = KinoIvory)
                                 if (item.rating.isNotBlank()) TechBadge(text = "★ ${item.rating}", accent = KinoGold)
                             }
-                            Spacer(modifier = Modifier.height(10.dp))
+                            Spacer(modifier = Modifier.height(8.dp))
                             Text(text = item.title, style = KinoTypography.headlineMedium, color = KinoIvory)
                             if (item.description.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(6.dp))
                                 Text(text = item.description, style = KinoTypography.bodyMedium, color = KinoSlate)
                             }
-                            Spacer(modifier = Modifier.height(16.dp))
+                            if (actionError != null) {
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text(
+                                    text = actionError!!,
+                                    style = KinoTechMono,
+                                    color = KinoSignal
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(14.dp))
 
-                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     onClick = {
                                         val s = if (item.isSeries) (currentSeason?.seasonNumber ?: 1) else 0
                                         val e = if (item.isSeries) 1 else 0
                                         onPlay(item.subjectId, item.title, item.coverUrl, item.subjectType, s, e)
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = KinoGold, contentColor = KinoVoid),
-                                    shape = RoundedCornerShape(6.dp),
+                                    colors = ButtonDefaults.buttonColors(containerColor = KinoIvory, contentColor = KinoVoid),
+                                    shape = KinoSquircleShape(10.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(modifier = Modifier.width(6.dp))
-                                    Text("PLAY", style = KinoTechMono.copy(color = KinoVoid))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("Play", style = KinoTypography.labelLarge.copy(color = KinoVoid))
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            repository.toggleWatchlist(item, inWatchlist)
+                                        }
+                                    },
+                                    shape = KinoSquircleShape(10.dp),
+                                    border = BorderStroke(1.dp, KinoBorder),
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        containerColor = KinoElevated,
+                                        contentColor = KinoIvory
+                                    )
+                                ) {
+                                    Icon(
+                                        if (inWatchlist) Icons.Default.Check else Icons.Default.Add,
+                                        contentDescription = "My List",
+                                        tint = if (inWatchlist) KinoGold else KinoIvory,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (inWatchlist) "Saved" else "My List", style = KinoTypography.labelLarge)
                                 }
 
                                 if (!item.isSeries) {
                                     OutlinedButton(
+                                        enabled = !isQueueing,
                                         onClick = {
                                             scope.launch {
                                                 isQueueing = true
+                                                actionError = null
                                                 try {
                                                     val res = api.getDownloadResources(item.subjectId, season = 0, epFrom = 1, epTo = 1)
                                                     val bestRes = res.firstOrNull()
@@ -208,17 +249,22 @@ fun DetailScreen(
                                                             )
                                                         )
                                                         onOpenDownloads()
+                                                    } else {
+                                                        actionError = "${KinoErrorCode.ERR_STREAM_NOT_FOUND.code}: No downloadable stream found"
                                                     }
+                                                } catch (e: KinoException) {
+                                                    actionError = e.displayMessage
+                                                } catch (e: Exception) {
+                                                    actionError = "${KinoErrorCode.ERR_API_HTTP.code}: ${e.message ?: "Download lookup failed"}"
                                                 } finally {
                                                     isQueueing = false
                                                 }
                                             }
                                         },
-                                        shape = RoundedCornerShape(6.dp)
+                                        shape = KinoSquircleShape(10.dp),
+                                        border = BorderStroke(1.dp, KinoGold.copy(alpha = 0.6f))
                                     ) {
-                                        Icon(Icons.Default.Download, contentDescription = null, tint = KinoGold)
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text("VAULT", style = KinoTechMono.copy(color = KinoGold))
+                                        Icon(Icons.Default.Download, contentDescription = "Download", tint = KinoGold, modifier = Modifier.size(18.dp))
                                     }
                                 }
                             }
@@ -227,7 +273,7 @@ fun DetailScreen(
 
                     if (seasons.isNotEmpty()) {
                         item {
-                            Spacer(modifier = Modifier.height(20.dp))
+                            Spacer(modifier = Modifier.height(14.dp))
                             LazyRow(
                                 contentPadding = PaddingValues(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -241,6 +287,7 @@ fun DetailScreen(
                                             selectedSeasonIdx = idx
                                             selectedEpisodeNumbers.clear()
                                         },
+                                        shape = KinoSquircleShape(10.dp),
                                         label = { Text("S%02d".format(season.seasonNumber), style = KinoTechMono) },
                                         colors = FilterChipDefaults.filterChipColors(
                                             selectedContainerColor = KinoGold,
@@ -258,7 +305,7 @@ fun DetailScreen(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                                        .padding(horizontal = 16.dp, vertical = 4.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
@@ -308,6 +355,15 @@ fun DetailScreen(
                             }
                         }
                     }
+                } else if (actionError != null) {
+                    item {
+                        Text(
+                            text = actionError!!,
+                            style = KinoTechMono,
+                            color = KinoSignal,
+                            modifier = Modifier.padding(16.dp)
+                        )
+                    }
                 }
             }
 
@@ -320,26 +376,30 @@ fun DetailScreen(
                         selectedEpisodeNumbers.clear()
                         scope.launch {
                             isQueueing = true
+                            actionError = null
                             try {
                                 val requests = epsToQueue.mapNotNull { epNum ->
-                                    val playInfo = api.getPlayInfo(item.subjectId, seasonNum, epNum)
-                                    val stream = playInfo.streams.firstOrNull()
-                                    stream?.let {
-                                        DownloadRequest(
-                                            subjectId = item.subjectId,
-                                            title = item.title,
-                                            coverUrl = item.coverUrl,
-                                            season = seasonNum,
-                                            episode = epNum,
-                                            resolution = it.resolution,
-                                            url = it.url,
-                                            cookie = it.cookie
-                                        )
-                                    }
+                                    runCatching {
+                                        val playInfo = api.getPlayInfo(item.subjectId, seasonNum, epNum)
+                                        playInfo.streams.firstOrNull()?.let {
+                                            DownloadRequest(
+                                                subjectId = item.subjectId,
+                                                title = item.title,
+                                                coverUrl = item.coverUrl,
+                                                season = seasonNum,
+                                                episode = epNum,
+                                                resolution = it.resolution,
+                                                url = it.url,
+                                                cookie = it.cookie
+                                            )
+                                        }
+                                    }.getOrNull()
                                 }
                                 if (requests.isNotEmpty()) {
                                     downloadManager.enqueueBatch(requests)
                                     onOpenDownloads()
+                                } else {
+                                    actionError = "${KinoErrorCode.ERR_DECOY_ONLY.code}: No unlocked episode streams available"
                                 }
                             } finally {
                                 isQueueing = false
@@ -348,18 +408,18 @@ fun DetailScreen(
                     },
                     enabled = !isQueueing,
                     colors = ButtonDefaults.buttonColors(containerColor = KinoGold, contentColor = KinoVoid),
-                    shape = RoundedCornerShape(8.dp),
+                    shape = KinoSquircleShape(12.dp),
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .padding(16.dp)
-                        .height(50.dp)
+                        .height(48.dp)
                 ) {
                     Icon(Icons.Default.Download, contentDescription = null)
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = if (isQueueing) "QUEUEING BATCH…" else "DOWNLOAD SELECTED (${selectedEpisodeNumbers.size})",
-                        style = KinoTechMono.copy(color = KinoVoid)
+                        text = if (isQueueing) "Queueing…" else "Download Selected (${selectedEpisodeNumbers.size})",
+                        style = KinoTypography.labelLarge.copy(color = KinoVoid)
                     )
                 }
             }
@@ -374,15 +434,16 @@ private fun EpisodeChecklistRow(
     onToggle: () -> Unit,
     onPlay: () -> Unit
 ) {
+    val shape = KinoSquircleShape(12.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .padding(horizontal = 16.dp, vertical = 3.dp)
+            .clip(shape)
             .background(KinoSurface)
-            .border(1.dp, if (checked) KinoGold else KinoBorder, RoundedCornerShape(8.dp))
+            .border(0.8.dp, if (checked) KinoGold else KinoBorder, shape)
             .clickable(onClick = onPlay)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Checkbox(
@@ -409,6 +470,58 @@ private fun EpisodeChecklistRow(
         )
         IconButton(onClick = onPlay) {
             Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = KinoIvory)
+        }
+    }
+}
+
+@Composable
+private fun DetailSkeleton() {
+    val brush = KinoShimmerBrush()
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(KinoVoid)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(250.dp)
+                .background(brush)
+        )
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(200.dp)
+                    .height(24.dp)
+                    .clip(KinoSquircleShape(8.dp))
+                    .background(brush)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp)
+                    .clip(KinoSquircleShape(10.dp))
+                    .background(brush)
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(42.dp)
+                        .clip(KinoSquircleShape(10.dp))
+                        .background(brush)
+                )
+                Box(
+                    modifier = Modifier
+                        .width(100.dp)
+                        .height(42.dp)
+                        .clip(KinoSquircleShape(10.dp))
+                        .background(brush)
+                )
+            }
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.kinobox.movie.data
 
 import com.kinobox.movie.data.api.SubjectItem
+import com.kinobox.movie.data.local.FeedbackEntity
 import com.kinobox.movie.data.local.WatchProgressEntity
 import com.kinobox.movie.data.local.WatchlistEntity
 
@@ -39,19 +40,22 @@ object KinoRecommender {
         candidates: List<SubjectItem>,
         watchHistory: List<WatchProgressEntity>,
         watchlist: List<WatchlistEntity>,
+        feedback: List<FeedbackEntity> = emptyList(),
         excludeIds: Set<String> = emptySet(),
         limit: Int = 14
     ): RecommendationResult? {
         if (candidates.isEmpty()) return null
-        if (watchHistory.isEmpty() && watchlist.isEmpty()) return null
+        if (watchHistory.isEmpty() && watchlist.isEmpty() && feedback.isEmpty()) return null
 
         val catalogById = candidates.associateBy { it.subjectId }
         val genreScores = HashMap<String, Float>()
         var movieAffinity = 0f
         var seriesAffinity = 0f
         val completedIds = HashSet<String>()
+        val dislikedIds = HashSet<String>()
 
         var latestCompleted: WatchProgressEntity? = null
+        var latestLovedTitle: String? = null
 
         for (entry in watchHistory) {
             val ratio = if (entry.durationMs > 0L) {
@@ -97,12 +101,39 @@ object KinoRecommender {
                 }
         }
 
+        for (fb in feedback) {
+            val subject = catalogById[fb.subjectId]
+            val fbWeight = when (fb.sentiment) {
+                FeedbackEntity.SENTIMENT_LOVE -> {
+                    if (latestLovedTitle == null && subject != null) latestLovedTitle = subject.title
+                    dislikedIds.add(fb.subjectId) // already seen & loved; don't recommend itself back
+                    4.0f
+                }
+                FeedbackEntity.SENTIMENT_LIKE -> 2.0f
+                FeedbackEntity.SENTIMENT_DISLIKE -> {
+                    dislikedIds.add(fb.subjectId)
+                    -3.5f
+                }
+                else -> 0f
+            }
+            if (fbWeight != 0f && subject != null) {
+                if (subject.isSeries) seriesAffinity += fbWeight * 0.5f else movieAffinity += fbWeight * 0.5f
+                subject.genre
+                    .split(",")
+                    .map { it.trim().lowercase() }
+                    .filter { it.isNotBlank() }
+                    .forEach { g ->
+                        genreScores[g] = (genreScores[g] ?: 0f) + fbWeight
+                    }
+            }
+        }
+
         if (genreScores.isEmpty() && movieAffinity == 0f && seriesAffinity == 0f) return null
 
         val ranked = candidates
             .asSequence()
             .distinctBy { it.subjectId }
-            .filter { it.subjectId !in excludeIds && it.subjectId !in completedIds }
+            .filter { it.subjectId !in excludeIds && it.subjectId !in completedIds && it.subjectId !in dislikedIds }
             .map { item ->
                 val itemGenres = item.genre
                     .split(",")
@@ -124,7 +155,8 @@ object KinoRecommender {
 
         if (ranked.isEmpty()) return null
 
-        val header = latestCompleted?.let { "Because You Finished ${it.title}" }
+        val header = latestLovedTitle?.let { "Because You Loved $it" }
+            ?: latestCompleted?.let { "Because You Finished ${it.title}" }
             ?: "Picked For You"
         return RecommendationResult(sectionTitle = header, items = ranked)
     }

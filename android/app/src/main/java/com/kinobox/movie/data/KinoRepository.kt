@@ -8,6 +8,8 @@ import com.kinobox.movie.data.api.SubjectItem
 import com.kinobox.movie.data.local.CacheDao
 import com.kinobox.movie.data.local.CachedFeedEntity
 import com.kinobox.movie.data.local.CachedSubjectEntity
+import com.kinobox.movie.data.local.FeedbackDao
+import com.kinobox.movie.data.local.FeedbackEntity
 import com.kinobox.movie.data.local.FeedCacheSerializer
 import com.kinobox.movie.data.local.WatchlistDao
 import com.kinobox.movie.data.local.WatchlistEntity
@@ -30,7 +32,8 @@ data class SubjectDetailBundle(
 class KinoRepository(
     private val api: MovieBoxApi,
     private val cacheDao: CacheDao,
-    private val watchlistDao: WatchlistDao
+    private val watchlistDao: WatchlistDao,
+    private val feedbackDao: FeedbackDao
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val detailMemoryCache = ConcurrentHashMap<String, SubjectDetailBundle>()
@@ -51,8 +54,19 @@ class KinoRepository(
     private var feedLoadedOnce = false
 
     val watchlistFlow: Flow<List<WatchlistEntity>> = watchlistDao.observeAll()
+    val feedbackFlow: Flow<List<FeedbackEntity>> = feedbackDao.observeAll()
 
     fun observeInWatchlist(subjectId: String): Flow<Boolean> = watchlistDao.observeExists(subjectId)
+
+    fun observeFeedback(subjectId: String): Flow<Int?> = feedbackDao.observeSentiment(subjectId)
+
+    suspend fun setFeedback(subjectId: String, currentSentiment: Int?, targetSentiment: Int) {
+        if (currentSentiment == targetSentiment) {
+            feedbackDao.remove(subjectId)
+        } else {
+            feedbackDao.upsert(FeedbackEntity(subjectId = subjectId, sentiment = targetSentiment))
+        }
+    }
 
     suspend fun toggleWatchlist(item: SubjectItem, currentlyInList: Boolean) {
         if (currentlyInList) {

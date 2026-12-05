@@ -84,7 +84,7 @@ fun DownloadsScreen(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(text = "DOWNLOADS & LIST", style = KinoTypography.titleLarge, color = KinoIvory)
+            Text(text = "Downloads", style = KinoTypography.headlineMedium, color = KinoIvory)
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -134,19 +134,18 @@ fun DownloadsScreen(
         } else {
             LazyColumn(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 item {
-                    Text(text = "MY LIST", style = KinoTechMono, color = KinoGold)
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Text(text = "My List", style = KinoTypography.titleMedium, color = KinoIvory)
+                    Spacer(modifier = Modifier.height(8.dp))
                     if (watchlist.isEmpty()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(KinoSquircleShape(12.dp))
                                 .background(KinoSurface)
-                                .border(0.8.dp, KinoBorder, KinoSquircleShape(12.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -185,8 +184,8 @@ fun DownloadsScreen(
 
                 if (active.isNotEmpty()) {
                     item {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(text = "ACTIVE TRANSFERS", style = KinoTechMono, color = KinoSlate)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(text = "Downloading", style = KinoTypography.titleMedium, color = KinoIvory)
                     }
                     items(active, key = { it.id }) { item ->
                         ActiveDownloadCard(
@@ -200,8 +199,8 @@ fun DownloadsScreen(
 
                 if (completed.isNotEmpty()) {
                     item {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(text = "OFFLINE LIBRARY", style = KinoTechMono, color = KinoSlate)
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(text = "Ready to Watch", style = KinoTypography.titleMedium, color = KinoIvory)
                     }
                     items(completed, key = { it.id }) { item ->
                         CompletedDownloadCard(

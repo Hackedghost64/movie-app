@@ -75,9 +75,9 @@ fun CinemaPosterCard(
     item: SubjectItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    cardWidth: Dp = 96.dp
+    cardWidth: Dp = 116.dp
 ) {
-    val cardShape = KinoSquircleShape(12.dp)
+    val cardShape = KinoSquircleShape(10.dp)
     Column(
         modifier = modifier
             .width(cardWidth)
@@ -90,7 +90,6 @@ fun CinemaPosterCard(
                 .aspectRatio(2f / 3f)
                 .clip(cardShape)
                 .background(KinoSurface)
-                .border(0.8.dp, KinoBorder, cardShape)
         ) {
             AsyncImage(
                 model = item.coverUrl,
@@ -98,43 +97,12 @@ fun CinemaPosterCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp)
-                    .align(Alignment.BottomCenter)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(Color.Transparent, KinoVoid.copy(alpha = 0.85f))
-                        )
-                    )
-            )
-            if (item.rating.isNotBlank()) {
-                TechBadge(
-                    text = "★ ${item.rating}",
-                    accent = KinoGold,
-                    background = KinoVoid.copy(alpha = 0.82f),
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(5.dp)
-                )
-            }
-            if (item.isSeries) {
-                TechBadge(
-                    text = "SERIES",
-                    accent = KinoIvory,
-                    background = KinoVoid.copy(alpha = 0.82f),
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .padding(5.dp)
-                )
-            }
         }
-        Spacer(modifier = Modifier.height(5.dp))
+        Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = item.title,
             style = KinoTypography.bodySmall,
-            color = KinoIvory,
+            color = KinoIvory.copy(alpha = 0.9f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

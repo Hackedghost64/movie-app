@@ -26,6 +26,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -60,6 +61,7 @@ import com.kinobox.movie.data.KinoRecommender
 import com.kinobox.movie.data.KinoRepository
 import com.kinobox.movie.data.api.HomeSection
 import com.kinobox.movie.data.api.SubjectItem
+import com.kinobox.movie.data.local.FeedbackEntity
 import com.kinobox.movie.data.local.WatchProgressDao
 import com.kinobox.movie.data.local.WatchProgressEntity
 import com.kinobox.movie.ui.components.CinemaPosterCard
@@ -94,6 +96,7 @@ fun HomeScreen(
     val errorMsg by repository.homeError.collectAsState()
     val continueWatching by watchProgressDao.observeRecent().collectAsState(initial = emptyList())
     val watchlist by repository.watchlistFlow.collectAsState(initial = emptyList())
+    val feedbackList by repository.feedbackFlow.collectAsState(initial = emptyList())
 
     var activeFilter by rememberSaveable { mutableStateOf("ALL") } // ALL, FILMS, SERIES, MY_LIST
     val scope = rememberCoroutineScope()
@@ -115,8 +118,8 @@ fun HomeScreen(
                 buildHeroItems(feed?.hero, rawSections, watchlist, activeFilter)
             }
             val heroIds = remember(heroItems) { heroItems.map { it.subjectId }.toSet() }
-            val filteredSections = remember(rawSections, activeFilter, heroIds, continueWatching, watchlist) {
-                curateHomeSections(rawSections, activeFilter, heroIds, continueWatching, watchlist)
+            val filteredSections = remember(rawSections, activeFilter, heroIds, continueWatching, watchlist, feedbackList) {
+                curateHomeSections(rawSections, activeFilter, heroIds, continueWatching, watchlist, feedbackList)
             }
             val filteredContinueWatching = remember(continueWatching, activeFilter) {
                 continueWatching
@@ -338,19 +341,23 @@ fun HomeScreen(
 
                 if (filteredContinueWatching.isNotEmpty() && activeFilter != "MY_LIST") {
                     item(key = "continue_row") {
+                        Spacer(modifier = Modifier.height(14.dp))
                         SectionHeader(title = "Continue Watching")
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(filteredContinueWatching, key = { "cw_${it.key}" }) { progress ->
                                 ContinueWatchingCard(
                                     item = progress,
-                                    onClick = { onResumePlayback(progress) }
+                                    onClick = { onResumePlayback(progress) },
+                                    onRemove = {
+                                        scope.launch { watchProgressDao.deleteByKey(progress.key) }
+                                    }
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(22.dp))
                     }
                 }
 
@@ -359,8 +366,8 @@ fun HomeScreen(
                     val isTopTen = section.title.startsWith("Top 10")
                     SectionHeader(title = section.title)
                     LazyRow(
-                        contentPadding = PaddingValues(horizontal = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(if (useWideCards) 8.dp else 6.dp)
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (useWideCards) 12.dp else 10.dp)
                     ) {
                         if (isTopTen) {
                             items(section.items.size, key = { idx -> "${section.title}_${section.items[idx].subjectId}" }) { idx ->
@@ -386,15 +393,15 @@ fun HomeScreen(
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(22.dp))
                 }
 
                 if (watchlist.isNotEmpty() && (activeFilter == "MY_LIST" || activeFilter == "ALL")) {
                     item(key = "my_list_row") {
                         SectionHeader(title = "My List")
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = 12.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             items(watchlist, key = { "wl_${it.subjectId}" }) { wl ->
                                 CinemaPosterCard(
@@ -403,7 +410,7 @@ fun HomeScreen(
                                 )
                             }
                         }
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(22.dp))
                     }
                 }
             }
@@ -419,15 +426,12 @@ private fun NetflixFramedHeroCard(
     onPlay: () -> Unit,
     onToggleWatchlist: () -> Unit
 ) {
-    val cardShape = KinoSquircleShape(18.dp)
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 2.dp)
-            .height(220.dp)
-            .clip(cardShape)
+            .padding(top = 4.dp)
+            .height(340.dp)
             .background(KinoSurface)
-            .border(1.dp, KinoBorder, cardShape)
             .clickable(onClick = onOpenDetail)
     ) {
         AsyncImage(
@@ -441,11 +445,10 @@ private fun NetflixFramedHeroCard(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        colors = listOf(
-                            Color.Transparent,
-                            KinoVoid.copy(alpha = 0.28f),
-                            KinoVoid.copy(alpha = 0.94f)
-                        )
+                        0.0f to KinoVoid.copy(alpha = 0.55f),
+                        0.28f to Color.Transparent,
+                        0.62f to KinoVoid.copy(alpha = 0.42f),
+                        1.0f to KinoVoid
                     )
                 )
         )
@@ -453,11 +456,11 @@ private fun NetflixFramedHeroCard(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(12.dp)
+                .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
             Text(
                 text = hero.title,
-                style = KinoTypography.titleLarge,
+                style = KinoTypography.headlineMedium,
                 color = KinoIvory,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -466,15 +469,15 @@ private fun NetflixFramedHeroCard(
                 hero.releaseYear.takeIf { it.isNotBlank() },
                 hero.genre.split(",").firstOrNull()?.trim()?.takeIf { it.isNotBlank() },
                 hero.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }
-            ).joinToString(" · ")
+            ).joinToString("  ·  ")
             if (meta.isNotBlank()) {
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(text = meta, style = KinoTechMono, color = KinoSlate, maxLines = 1)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(text = meta, style = KinoTypography.bodySmall, color = KinoIvory.copy(alpha = 0.78f), maxLines = 1)
             }
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(12.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Button(
                     onClick = onPlay,
@@ -522,7 +525,7 @@ private fun SectionHeader(title: String) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp),
+            .padding(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(
@@ -538,25 +541,25 @@ private fun SectionHeader(title: String) {
 @Composable
 private fun ContinueWatchingCard(
     item: WatchProgressEntity,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onRemove: () -> Unit
 ) {
     val fraction = if (item.durationMs > 0L) {
         (item.positionMs.toFloat() / item.durationMs.toFloat()).coerceIn(0f, 1f)
     } else 0f
-    val shape = KinoSquircleShape(12.dp)
+    val shape = KinoSquircleShape(10.dp)
 
     Column(
         modifier = Modifier
-            .width(156.dp)
+            .width(172.dp)
             .clip(shape)
             .background(KinoSurface)
-            .border(0.8.dp, KinoBorder, shape)
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(88.dp)
+                .height(96.dp)
                 .background(KinoElevated)
         ) {
             AsyncImage(
@@ -570,49 +573,73 @@ private fun ContinueWatchingCard(
                     .fillMaxSize()
                     .background(KinoVoid.copy(alpha = 0.25f))
             )
-            val badge = when {
-                item.season > 0 || item.episode > 0 -> "S%02d·E%02d".format(item.season, item.episode)
-                item.subjectType == 2 || item.subjectType == 7 -> "SERIES"
-                else -> "FILM"
-            }
-            TechBadge(
-                text = badge,
-                accent = KinoGold,
-                background = KinoVoid.copy(alpha = 0.84f),
+            Box(
                 modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(5.dp)
-            )
-            val timeLabel = if (item.durationMs > 0L) {
-                "${formatDurationMs(item.positionMs)} / ${formatDurationMs(item.durationMs)}"
-            } else {
-                formatDurationMs(item.positionMs)
+                    .align(Alignment.Center)
+                    .size(34.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(KinoVoid.copy(alpha = 0.72f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.PlayArrow,
+                    contentDescription = "Resume",
+                    tint = KinoIvory,
+                    modifier = Modifier.size(20.dp)
+                )
             }
-            TechBadge(
-                text = timeLabel,
-                accent = KinoIvory,
-                background = KinoVoid.copy(alpha = 0.84f),
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(5.dp)
-            )
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .size(22.dp)
+                    .clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(KinoVoid.copy(alpha = 0.72f))
+                    .clickable(onClick = onRemove),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Remove from Continue Watching",
+                    tint = KinoIvory.copy(alpha = 0.85f),
+                    modifier = Modifier.size(13.dp)
+                )
+            }
         }
         LinearProgressIndicator(
             progress = { fraction },
             modifier = Modifier
                 .fillMaxWidth()
-                .height(2.5.dp),
-            color = KinoGold,
+                .height(3.dp),
+            color = KinoSignal,
             trackColor = KinoElevated
         )
-        Text(
-            text = item.title,
-            style = KinoTypography.bodySmall,
-            color = KinoIvory,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
-        )
+        Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
+            Text(
+                text = item.title,
+                style = KinoTypography.titleSmall,
+                color = KinoIvory,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            val prefix = when {
+                item.season > 0 || item.episode > 0 -> "S%d · E%d".format(item.season, item.episode)
+                item.subjectType == 2 || item.subjectType == 7 -> "Series"
+                else -> "Movie"
+            }
+            val timeLabel = if (item.durationMs > 0L) {
+                "${formatDurationMs(item.positionMs)} / ${formatDurationMs(item.durationMs)}"
+            } else {
+                formatDurationMs(item.positionMs)
+            }
+            Text(
+                text = "$prefix · $timeLabel",
+                style = KinoTypography.bodySmall,
+                color = KinoSlate,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
     }
 }
 
@@ -624,37 +651,29 @@ private fun RankedPosterCard(
 ) {
     Box(
         modifier = Modifier
-            .width(122.dp)
-            .height(152.dp)
+            .width(136.dp)
+            .height(196.dp)
             .clickable(onClick = onClick)
     ) {
         Box(
             modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .width(102.dp)
+                .align(Alignment.TopEnd)
+                .width(114.dp)
         ) {
             CinemaPosterCard(
                 item = item,
-                onClick = onClick
+                onClick = onClick,
+                cardWidth = 114.dp
             )
         }
         Text(
             text = rank.toString(),
-            color = KinoVoid,
-            fontSize = 46.sp,
+            color = KinoIvory.copy(alpha = 0.28f),
+            fontSize = 54.sp,
             fontWeight = FontWeight.Black,
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(start = 2.dp, bottom = 2.dp)
-        )
-        Text(
-            text = rank.toString(),
-            color = KinoGold,
-            fontSize = 44.sp,
-            fontWeight = FontWeight.Black,
-            modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 3.dp, bottom = 3.dp)
+                .padding(start = 2.dp, bottom = 18.dp)
         )
     }
 }
@@ -664,14 +683,13 @@ private fun LandscapeBackdropCard(
     item: SubjectItem,
     onClick: () -> Unit
 ) {
-    val shape = KinoSquircleShape(14.dp)
+    val shape = KinoSquircleShape(12.dp)
     Box(
         modifier = Modifier
-            .width(206.dp)
-            .height(116.dp)
+            .width(228.dp)
+            .height(128.dp)
             .clip(shape)
             .background(KinoSurface)
-            .border(0.8.dp, KinoBorder, shape)
             .clickable(onClick = onClick)
     ) {
         AsyncImage(
@@ -687,26 +705,17 @@ private fun LandscapeBackdropCard(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            KinoVoid.copy(alpha = 0.25f),
-                            KinoVoid.copy(alpha = 0.92f)
+                            KinoVoid.copy(alpha = 0.2f),
+                            KinoVoid.copy(alpha = 0.9f)
                         )
                     )
                 )
-        )
-        val badgeText = if (item.rating.isNotBlank()) "SERIES · ★ ${item.rating}" else "SERIES"
-        TechBadge(
-            text = badgeText,
-            accent = KinoGold,
-            background = KinoVoid.copy(alpha = 0.84f),
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(6.dp)
         )
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .fillMaxWidth()
-                .padding(horizontal = 9.dp, vertical = 7.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Text(
                 text = item.title,
@@ -717,12 +726,13 @@ private fun LandscapeBackdropCard(
             )
             val sub = listOfNotNull(
                 item.releaseYear.takeIf { it.isNotBlank() },
-                item.genre.split(",").firstOrNull()?.trim()?.takeIf { it.isNotBlank() }
+                item.genre.split(",").firstOrNull()?.trim()?.takeIf { it.isNotBlank() },
+                item.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }
             ).joinToString(" · ")
             if (sub.isNotBlank()) {
                 Text(
                     text = sub,
-                    style = KinoTechMono.copy(fontSize = 10.sp),
+                    style = KinoTypography.bodySmall,
                     color = KinoSlate,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
@@ -793,7 +803,8 @@ private fun curateHomeSections(
     activeFilter: String,
     heroIds: Set<String>,
     watchHistory: List<WatchProgressEntity>,
-    watchlist: List<com.kinobox.movie.data.local.WatchlistEntity>
+    watchlist: List<com.kinobox.movie.data.local.WatchlistEntity>,
+    feedbackList: List<FeedbackEntity>
 ): List<HomeSection> {
     if (activeFilter == "MY_LIST") return emptyList()
 
@@ -833,6 +844,7 @@ private fun curateHomeSections(
         candidates = scopedPool,
         watchHistory = watchHistory,
         watchlist = watchlist,
+        feedback = feedbackList,
         excludeIds = heroIds,
         limit = 12
     )

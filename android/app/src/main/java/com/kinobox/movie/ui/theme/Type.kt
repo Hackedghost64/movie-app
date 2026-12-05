@@ -6,20 +6,19 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 
-val KinoDisplayFont = FontFamily.Serif
+val KinoDisplayFont = FontFamily.SansSerif
 val KinoBodyFont = FontFamily.SansSerif
 val KinoMonoFont = FontFamily.Monospace
 
 /**
- * Tabular monospace style for technical & playback badges:
- * `S01·E04`, `1080p`, `14:32`, `12.4 MB/s`.
+ * Tabular monospace style reserved for live playback timecodes and transfer speeds.
  */
 val KinoTechMono = TextStyle(
     fontFamily = KinoMonoFont,
     fontWeight = FontWeight.SemiBold,
     fontSize = 11.sp,
     lineHeight = 14.sp,
-    letterSpacing = 0.6.sp,
+    letterSpacing = 0.4.sp,
     fontFeatureSettings = "tnum"
 )
 
@@ -46,22 +45,37 @@ val KinoTypography = Typography(
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 30.sp,
-        letterSpacing = (-0.25).sp,
+        letterSpacing = (-0.3).sp,
         color = KinoIvory
     ),
     headlineSmall = TextStyle(
         fontFamily = KinoBodyFont,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
+        fontWeight = FontWeight.Bold,
+        fontSize = 19.sp,
         lineHeight = 24.sp,
+        letterSpacing = (-0.2).sp,
+        color = KinoIvory
+    ),
+    titleLarge = TextStyle(
+        fontFamily = KinoDisplayFont,
+        fontWeight = FontWeight.Bold,
+        fontSize = 21.sp,
+        lineHeight = 26.sp,
+        letterSpacing = (-0.2).sp,
         color = KinoIvory
     ),
     titleMedium = TextStyle(
         fontFamily = KinoBodyFont,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 15.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp,
+        fontSize = 16.sp,
+        lineHeight = 21.sp,
+        color = KinoIvory
+    ),
+    titleSmall = TextStyle(
+        fontFamily = KinoBodyFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp,
+        lineHeight = 19.sp,
         color = KinoIvory
     ),
     bodyMedium = TextStyle(
@@ -78,13 +92,25 @@ val KinoTypography = Typography(
         lineHeight = 16.sp,
         color = KinoSlate
     ),
+    labelLarge = TextStyle(
+        fontFamily = KinoBodyFont,
+        fontWeight = FontWeight.SemiBold,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        color = KinoIvory
+    ),
     labelMedium = TextStyle(
-        fontFamily = KinoMonoFont,
+        fontFamily = KinoBodyFont,
+        fontWeight = FontWeight.Medium,
+        fontSize = 12.sp,
+        lineHeight = 16.sp,
+        color = KinoSlate
+    ),
+    labelSmall = TextStyle(
+        fontFamily = KinoBodyFont,
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,
-        letterSpacing = 0.5.sp,
-        fontFeatureSettings = "tnum",
         color = KinoSlate
     )
 )

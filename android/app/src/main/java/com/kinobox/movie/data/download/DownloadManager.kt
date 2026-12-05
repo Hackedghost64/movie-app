@@ -63,6 +63,28 @@ class DownloadManager(
 
     init {
         scope.launch {
+            // Reconcile any finished files whose DB status was reverted by the old onProgress race
+            val all = dao.getAll()
+            for (row in all) {
+                if (row.status != DownloadEntity.STATUS_COMPLETED) {
+                    val dest = File(row.localPath)
+                    val part = File(row.partPath)
+                    if (dest.exists() && dest.length() > 0L && !part.exists()) {
+                        dao.updateState(
+                            id = row.id,
+                            status = DownloadEntity.STATUS_COMPLETED,
+                            downloadedBytes = dest.length(),
+                            totalBytes = dest.length(),
+                            speedBps = 0L
+                        )
+                    }
+                }
+            }
+            val resetCount = dao.resetDownloadingToQueued()
+            if (resetCount > 0) {
+                startWorkerIfNeeded()
+            }
+
             networkMonitor.isOnline
                 .collect { online ->
                     if (online) {
@@ -83,8 +105,16 @@ class DownloadManager(
         if (requests.isEmpty()) return
         scope.launch {
             val now = System.currentTimeMillis()
-            val entities = requests.mapIndexed { index, req ->
+            val entities = mutableListOf<DownloadEntity>()
+            requests.forEachIndexed { index, req ->
                 val id = DownloadEntity.makeId(req.subjectId, req.season, req.episode)
+                val existing = dao.getById(id)
+                if (existing != null && existing.status == DownloadEntity.STATUS_COMPLETED && File(existing.localPath).exists()) {
+                    return@forEachIndexed
+                }
+                if (existing != null && existing.status == DownloadEntity.STATUS_DOWNLOADING) {
+                    return@forEachIndexed
+                }
                 pausedByUserIds.remove(id)
                 cancelledIds.remove(id)
                 val destFile = DownloadEngine.buildOutputPath(
@@ -96,7 +126,7 @@ class DownloadManager(
                 )
                 val partFile = File("${destFile.absolutePath}.part")
                 val existingBytes = if (partFile.exists()) partFile.length() else 0L
-                DownloadEntity(
+                entities += DownloadEntity(
                     id = id,
                     subjectId = req.subjectId,
                     title = req.title,
@@ -115,8 +145,10 @@ class DownloadManager(
                     updatedAt = now
                 )
             }
-            dao.upsertAll(entities)
-            startWorkerIfNeeded()
+            if (entities.isNotEmpty()) {
+                dao.upsertAll(entities)
+                startWorkerIfNeeded()
+            }
         }
     }
 
@@ -125,6 +157,7 @@ class DownloadManager(
         scope.launch {
             val existing = dao.getById(id) ?: return@launch
             if (existing.status == DownloadEntity.STATUS_QUEUED ||
+                existing.status == DownloadEntity.STATUS_DOWNLOADING ||
                 existing.status == DownloadEntity.STATUS_PAUSED_NETWORK
             ) {
                 dao.updateState(
@@ -170,6 +203,12 @@ class DownloadManager(
 
     @Synchronized
     private fun startWorkerIfNeeded() {
+        if (!_notificationState.value.isActive) {
+            _notificationState.value = DownloadNotificationState(
+                activeTitle = "Preparing download…",
+                isActive = true
+            )
+        }
         ensureServiceStarted()
         if (workerJob?.isActive == true) return
         workerJob = scope.launch {
@@ -236,7 +275,7 @@ class DownloadManager(
                 destFile = destFile,
                 cookie = next.cookie,
                 isPausedByUser = { pausedByUserIds.contains(next.id) || cancelledIds.contains(next.id) },
-                isOnline = { networkMonitor.refreshNow() },
+                isOnline = { networkMonitor.isOnline.value },
                 onProgress = { downloaded, total, speed ->
                     _notificationState.value = DownloadNotificationState(
                         activeTitle = label,
@@ -247,9 +286,8 @@ class DownloadManager(
                         isActive = true
                     )
                     scope.launch {
-                        dao.updateState(
+                        dao.updateProgress(
                             id = next.id,
-                            status = DownloadEntity.STATUS_DOWNLOADING,
                             downloadedBytes = downloaded,
                             totalBytes = total,
                             speedBps = speed

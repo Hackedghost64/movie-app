@@ -281,12 +281,12 @@ private fun KinoNavigationRoot(app: KinoApp) {
                     val args = entry.arguments!!
                     PlayerScreen(
                         subjectId = args.getString("subjectId").orEmpty(),
-                        title = Uri.decode(args.getString("title").orEmpty()),
-                        coverUrl = Uri.decode(args.getString("cover").orEmpty()),
+                        title = args.getString("title").orEmpty(),
+                        coverUrl = args.getString("cover").orEmpty(),
                         subjectType = args.getInt("type", 1),
                         season = args.getInt("se", 0),
                         episode = args.getInt("ep", 0),
-                        downloadId = Uri.decode(args.getString("downloadId").orEmpty()).takeIf { it.isNotBlank() },
+                        downloadId = args.getString("downloadId").orEmpty().takeIf { it.isNotBlank() },
                         api = app.api,
                         watchProgressDao = app.database.watchProgressDao(),
                         downloadDao = app.database.downloadDao(),

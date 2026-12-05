@@ -24,7 +24,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
@@ -50,6 +54,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,6 +68,7 @@ import com.kinobox.movie.data.api.SeasonInfo
 import com.kinobox.movie.data.api.SubjectItem
 import com.kinobox.movie.data.download.DownloadManager
 import com.kinobox.movie.data.download.DownloadRequest
+import com.kinobox.movie.data.local.FeedbackEntity
 import com.kinobox.movie.ui.components.KinoShimmerBrush
 import com.kinobox.movie.ui.components.TechBadge
 import com.kinobox.movie.ui.theme.KinoBorder
@@ -91,12 +97,13 @@ fun DetailScreen(
     val initialPeek = remember(subjectId) { repository.peekSubjectSync(subjectId) }
     var subject by remember(subjectId) { mutableStateOf(initialPeek?.subject) }
     var seasons by remember(subjectId) { mutableStateOf(initialPeek?.seasons.orEmpty()) }
-    var selectedSeasonIdx by remember { mutableIntStateOf(0) }
-    val selectedEpisodeNumbers = remember { mutableStateListOf<Int>() }
-    var isLoading by remember(subjectId) { mutableStateOf(true) }
-    var isQueueing by remember { mutableStateOf(false) }
-    var actionError by remember { mutableStateOf<String?>(null) }
+    var selectedSeasonIdx by remember(subjectId) { mutableIntStateOf(0) }
+    val selectedEpisodeNumbers = remember(subjectId) { mutableStateListOf<Int>() }
+    var isLoading by remember(subjectId) { mutableStateOf(initialPeek == null) }
+    var isQueueing by remember(subjectId) { mutableStateOf(false) }
+    var actionError by remember(subjectId) { mutableStateOf<String?>(null) }
     val inWatchlist by repository.observeInWatchlist(subjectId).collectAsState(initial = false)
+    val feedbackSentiment by repository.observeFeedback(subjectId).collectAsState(initial = null)
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(subjectId) {
@@ -130,7 +137,7 @@ fun DetailScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(250.dp)
+                            .height(300.dp)
                     ) {
                         AsyncImage(
                             model = item?.backdropUrl?.ifBlank { item.coverUrl },
@@ -143,7 +150,10 @@ fun DetailScreen(
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        listOf(KinoVoid.copy(alpha = 0.25f), KinoVoid)
+                                        0.0f to KinoVoid.copy(alpha = 0.45f),
+                                        0.35f to Color.Transparent,
+                                        0.75f to KinoVoid.copy(alpha = 0.55f),
+                                        1.0f to KinoVoid
                                     )
                                 )
                         )
@@ -163,13 +173,17 @@ fun DetailScreen(
                 if (item != null) {
                     item {
                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TechBadge(text = if (item.isSeries) "SERIES" else "FILM", accent = KinoGold)
-                                if (item.releaseYear.isNotBlank()) TechBadge(text = item.releaseYear, accent = KinoIvory)
-                                if (item.rating.isNotBlank()) TechBadge(text = "★ ${item.rating}", accent = KinoGold)
-                            }
-                            Spacer(modifier = Modifier.height(8.dp))
                             Text(text = item.title, style = KinoTypography.headlineMedium, color = KinoIvory)
+                            val inlineMeta = listOfNotNull(
+                                item.releaseYear.takeIf { it.isNotBlank() },
+                                if (item.isSeries) "Series" else "Movie",
+                                item.genre.split(",").firstOrNull()?.trim()?.takeIf { it.isNotBlank() },
+                                item.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }
+                            ).joinToString("  ·  ")
+                            if (inlineMeta.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(6.dp))
+                                Text(text = inlineMeta, style = KinoTypography.bodySmall, color = KinoIvory.copy(alpha = 0.78f))
+                            }
                             if (item.description.isNotBlank()) {
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(text = item.description, style = KinoTypography.bodyMedium, color = KinoSlate)
@@ -278,6 +292,52 @@ fun DetailScreen(
                                         Icon(Icons.Default.Download, contentDescription = "Download", tint = KinoGold, modifier = Modifier.size(18.dp))
                                     }
                                 }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                val isLoved = feedbackSentiment == FeedbackEntity.SENTIMENT_LOVE
+                                val isLiked = feedbackSentiment == FeedbackEntity.SENTIMENT_LIKE
+                                val isDisliked = feedbackSentiment == FeedbackEntity.SENTIMENT_DISLIKE
+                                FeedbackPill(
+                                    icon = if (isLoved) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                                    label = "Love this",
+                                    selected = isLoved,
+                                    accent = KinoGold,
+                                    onClick = {
+                                        scope.launch {
+                                            repository.setFeedback(item.subjectId, feedbackSentiment, FeedbackEntity.SENTIMENT_LOVE)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FeedbackPill(
+                                    icon = Icons.Default.ThumbUp,
+                                    label = "Like",
+                                    selected = isLiked,
+                                    accent = KinoIvory,
+                                    onClick = {
+                                        scope.launch {
+                                            repository.setFeedback(item.subjectId, feedbackSentiment, FeedbackEntity.SENTIMENT_LIKE)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FeedbackPill(
+                                    icon = Icons.Default.ThumbDown,
+                                    label = "Dislike",
+                                    selected = isDisliked,
+                                    accent = KinoSignal,
+                                    onClick = {
+                                        scope.launch {
+                                            repository.setFeedback(item.subjectId, feedbackSentiment, FeedbackEntity.SENTIMENT_DISLIKE)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
                             }
                         }
                     }
@@ -435,6 +495,41 @@ fun DetailScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FeedbackPill(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    selected: Boolean,
+    accent: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val shape = KinoSquircleShape(10.dp)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(if (selected) accent.copy(alpha = 0.16f) else KinoSurface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = if (selected) accent else KinoSlate,
+            modifier = Modifier.size(16.dp)
+        )
+        Spacer(modifier = Modifier.width(6.dp))
+        Text(
+            text = label,
+            style = KinoTypography.labelLarge,
+            color = if (selected) accent else KinoIvory.copy(alpha = 0.85f),
+            maxLines = 1
+        )
     }
 }
 

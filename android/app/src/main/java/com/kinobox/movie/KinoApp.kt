@@ -20,7 +20,8 @@ class KinoApp : Application(), ImageLoaderFactory {
         KinoRepository(
             api = api,
             cacheDao = database.cacheDao(),
-            watchlistDao = database.watchlistDao()
+            watchlistDao = database.watchlistDao(),
+            feedbackDao = database.feedbackDao()
         )
     }
 

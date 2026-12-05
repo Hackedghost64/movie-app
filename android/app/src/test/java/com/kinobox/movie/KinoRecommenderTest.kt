@@ -2,6 +2,7 @@ package com.kinobox.movie
 
 import com.kinobox.movie.data.KinoRecommender
 import com.kinobox.movie.data.api.SubjectItem
+import com.kinobox.movie.data.local.FeedbackEntity
 import com.kinobox.movie.data.local.WatchProgressEntity
 import com.kinobox.movie.data.local.WatchlistEntity
 import org.junit.Assert.assertEquals
@@ -65,5 +66,23 @@ class KinoRecommenderTest {
 
         assertFalse(KinoRecommender.shouldShowInContinueWatching(finished))
         assertTrue(KinoRecommender.shouldShowInContinueWatching(inProgress))
+    }
+
+    @Test
+    fun feedbackLoveBoostsAndDislikeExcludes() {
+        val feedback = listOf(
+            FeedbackEntity("m1", FeedbackEntity.SENTIMENT_LOVE),
+            FeedbackEntity("m3", FeedbackEntity.SENTIMENT_DISLIKE)
+        )
+        val result = KinoRecommender.recommend(
+            candidates = catalog,
+            watchHistory = emptyList(),
+            watchlist = emptyList(),
+            feedback = feedback
+        )
+        assertNotNull(result)
+        assertEquals("Because You Loved John Wick", result!!.sectionTitle)
+        assertFalse(result.items.any { it.subjectId == "m3" })
+        assertEquals("m2", result.items.first().subjectId)
     }
 }

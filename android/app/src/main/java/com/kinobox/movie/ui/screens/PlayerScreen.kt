@@ -5,6 +5,7 @@ import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.view.ViewGroup
 import android.view.WindowManager
+import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -71,6 +72,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -79,6 +81,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -109,11 +114,13 @@ import com.kinobox.movie.ui.theme.KinoTimerMono
 import com.kinobox.movie.ui.theme.KinoTypography
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
 private val NetflixRed = Color(0xFFE50914)
+private val PlayerPersistScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
 private data class DoubleTapFeedback(
     val isForward: Boolean,
@@ -172,9 +179,8 @@ fun PlayerScreen(
         }
     }
 
-    // Enter immersive landscape like Shinsei Anime & Netflix mobile, restore on exit
+    // Enter immersive landscape like Shinsei Anime & Netflix mobile, force portrait on exit
     DisposableEffect(activity) {
-        val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         if (activity != null) {
             activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
@@ -186,10 +192,18 @@ fun PlayerScreen(
                 val lp = activity.window.attributes
                 lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                 activity.window.attributes = lp
-                activity.requestedOrientation = prevOrientation
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT
                 val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
                 controller.show(WindowInsetsCompat.Type.systemBars())
             }
+        }
+    }
+
+    BackHandler(enabled = isLocked || showSettingsSheet) {
+        if (showSettingsSheet) {
+            showSettingsSheet = false
+        } else if (isLocked) {
+            showUnlockPill = true
         }
     }
 
@@ -205,7 +219,7 @@ fun PlayerScreen(
 
     fun persistProgress(pos: Long, dur: Long) {
         if (pos <= 0L) return
-        CoroutineScope(Dispatchers.IO).launch {
+        PlayerPersistScope.launch {
             watchProgressDao.upsert(
                 WatchProgressEntity(
                     key = progressKey,
@@ -219,6 +233,23 @@ fun PlayerScreen(
                     durationMs = dur.coerceAtLeast(pos)
                 )
             )
+        }
+    }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_PAUSE || event == Lifecycle.Event.ON_STOP) {
+                exoPlayer.pause()
+                persistProgress(
+                    exoPlayer.currentPosition.coerceAtLeast(0L),
+                    exoPlayer.duration.coerceAtLeast(0L)
+                )
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
 
@@ -404,8 +435,9 @@ fun PlayerScreen(
                         }
                         val isForward = offset.x > size.width / 2f
                         val delta = if (isForward) 10_000L else -10_000L
-                        val target = (exoPlayer.currentPosition + delta)
-                            .coerceIn(0L, exoPlayer.duration.coerceAtLeast(0L))
+                        val rawDur = exoPlayer.duration
+                        val rawTarget = (exoPlayer.currentPosition + delta).coerceAtLeast(0L)
+                        val target = if (rawDur > 0L && rawDur != C.TIME_UNSET) rawTarget.coerceAtMost(rawDur) else rawTarget
                         exoPlayer.seekTo(target)
                         positionMs = target
                         doubleTapFeedback = DoubleTapFeedback(isForward = isForward)
@@ -667,8 +699,9 @@ fun PlayerScreen(
 
                     IconButton(
                         onClick = {
-                            val max = exoPlayer.duration.coerceAtLeast(0L)
-                            val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(max)
+                            val rawDur = exoPlayer.duration
+                            val rawTarget = (exoPlayer.currentPosition + 10_000L).coerceAtLeast(0L)
+                            val target = if (rawDur > 0L && rawDur != C.TIME_UNSET) rawTarget.coerceAtMost(rawDur) else rawTarget
                             exoPlayer.seekTo(target)
                             positionMs = target
                         },

@@ -16,12 +16,18 @@ interface WatchProgressDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: WatchProgressEntity)
+
+    @Query("DELETE FROM watch_progress WHERE `key` = :key")
+    suspend fun deleteByKey(key: String)
 }
 
 @Dao
 interface DownloadDao {
     @Query("SELECT * FROM downloads ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<DownloadEntity>>
+
+    @Query("SELECT * FROM downloads")
+    suspend fun getAll(): List<DownloadEntity>
 
     @Query("SELECT * FROM downloads WHERE id = :id LIMIT 1")
     suspend fun getById(id: String): DownloadEntity?
@@ -52,6 +58,22 @@ interface DownloadDao {
         errorMessage: String? = null,
         updatedAt: Long = System.currentTimeMillis()
     )
+
+    @Query(
+        "UPDATE downloads SET downloadedBytes = :downloadedBytes, " +
+            "totalBytes = :totalBytes, speedBps = :speedBps, updatedAt = :updatedAt " +
+            "WHERE id = :id AND status = 'STATUS_DOWNLOADING'"
+    )
+    suspend fun updateProgress(
+        id: String,
+        downloadedBytes: Long,
+        totalBytes: Long,
+        speedBps: Long,
+        updatedAt: Long = System.currentTimeMillis()
+    )
+
+    @Query("UPDATE downloads SET status = 'STATUS_QUEUED', updatedAt = :updatedAt WHERE status = 'STATUS_DOWNLOADING'")
+    suspend fun resetDownloadingToQueued(updatedAt: Long = System.currentTimeMillis()): Int
 
     @Query("UPDATE downloads SET status = 'STATUS_QUEUED', updatedAt = :updatedAt WHERE status = 'STATUS_PAUSED_NETWORK'")
     suspend fun requeueNetworkPaused(updatedAt: Long = System.currentTimeMillis()): Int
@@ -93,5 +115,20 @@ interface WatchlistDao {
     suspend fun add(entity: WatchlistEntity)
 
     @Query("DELETE FROM watchlist WHERE subjectId = :subjectId")
+    suspend fun remove(subjectId: String)
+}
+
+@Dao
+interface FeedbackDao {
+    @Query("SELECT * FROM user_feedback ORDER BY updatedAt DESC")
+    fun observeAll(): Flow<List<FeedbackEntity>>
+
+    @Query("SELECT sentiment FROM user_feedback WHERE subjectId = :subjectId LIMIT 1")
+    fun observeSentiment(subjectId: String): Flow<Int?>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entity: FeedbackEntity)
+
+    @Query("DELETE FROM user_feedback WHERE subjectId = :subjectId")
     suspend fun remove(subjectId: String)
 }

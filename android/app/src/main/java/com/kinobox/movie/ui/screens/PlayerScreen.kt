@@ -1,35 +1,63 @@
 package com.kinobox.movie.ui.screens
 
+import android.app.Activity
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.view.ViewGroup
+import android.view.WindowManager
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AspectRatio
+import androidx.compose.material.icons.filled.BrightnessHigh
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,12 +66,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.annotation.OptIn
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -53,33 +88,39 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.kinobox.movie.data.api.KinoErrorCode
 import com.kinobox.movie.data.api.KinoException
 import com.kinobox.movie.data.api.MovieBoxApi
 import com.kinobox.movie.data.api.MovieBoxConstants
+import com.kinobox.movie.data.api.StreamSource
 import com.kinobox.movie.data.local.DownloadDao
 import com.kinobox.movie.data.local.DownloadEntity
 import com.kinobox.movie.data.local.WatchProgressDao
 import com.kinobox.movie.data.local.WatchProgressEntity
-import com.kinobox.movie.ui.components.TechBadge
 import com.kinobox.movie.ui.components.formatDurationMs
-import com.kinobox.movie.ui.theme.KinoElevated
-import com.kinobox.movie.ui.theme.KinoGold
+import com.kinobox.movie.ui.theme.KinoBorder
 import com.kinobox.movie.ui.theme.KinoIvory
-import com.kinobox.movie.ui.theme.KinoScrim
 import com.kinobox.movie.ui.theme.KinoSignal
 import com.kinobox.movie.ui.theme.KinoSquircleShape
-import com.kinobox.movie.ui.theme.KinoTechMono
+import com.kinobox.movie.ui.theme.KinoSurface
 import com.kinobox.movie.ui.theme.KinoTimerMono
 import com.kinobox.movie.ui.theme.KinoTypography
-import com.kinobox.movie.ui.theme.KinoVoid
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
 
+private val NetflixRed = Color(0xFFE50914)
+
+private data class DoubleTapFeedback(
+    val isForward: Boolean,
+    val key: Long = System.currentTimeMillis()
+)
+
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(
@@ -96,23 +137,69 @@ fun PlayerScreen(
     onBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val activity = context as? Activity
     val scope = rememberCoroutineScope()
     val progressKey = remember(subjectId, season, episode) {
         WatchProgressEntity.makeKey(subjectId, season, episode)
     }
 
     var streamUrl by remember { mutableStateOf<String?>(null) }
-    var resolutionLabel by remember { mutableStateOf(if (!downloadId.isNullOrBlank()) "OFFLINE" else "STREAM") }
+    var availableStreams by remember { mutableStateOf<List<StreamSource>>(emptyList()) }
+    var selectedStream by remember { mutableStateOf<StreamSource?>(null) }
+    var resolutionLabel by remember { mutableStateOf(if (!downloadId.isNullOrBlank()) "OFFLINE" else "AUTO") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
     var showControls by remember { mutableStateOf(true) }
     var isPlaying by remember { mutableStateOf(true) }
+    var isBuffering by remember { mutableStateOf(true) }
+    var isLocked by remember { mutableStateOf(false) }
+    var showUnlockPill by remember { mutableStateOf(false) }
+
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
-    var seekHint by remember { mutableStateOf<String?>(null) }
+    var isDraggingSlider by remember { mutableStateOf(false) }
+    var sliderDragPos by remember { mutableFloatStateOf(0f) }
+
+    var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+    var brightness by remember { mutableFloatStateOf(0.75f) }
+    var resizeMode by remember { mutableIntStateOf(AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    var doubleTapFeedback by remember { mutableStateOf<DoubleTapFeedback?>(null) }
+    var showSettingsSheet by remember { mutableStateOf(false) }
 
     val exoPlayer = remember {
         ExoPlayer.Builder(context).build().apply {
             playWhenReady = true
+        }
+    }
+
+    // Enter immersive landscape like Shinsei Anime & Netflix mobile, restore on exit
+    DisposableEffect(activity) {
+        val prevOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        if (activity != null) {
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        onDispose {
+            if (activity != null) {
+                val lp = activity.window.attributes
+                lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                activity.window.attributes = lp
+                activity.requestedOrientation = prevOrientation
+                val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+                controller.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    fun applyBrightness(level: Float) {
+        val clamped = level.coerceIn(0.05f, 1.0f)
+        brightness = clamped
+        activity?.window?.let { win ->
+            val lp = win.attributes
+            lp.screenBrightness = clamped
+            win.attributes = lp
         }
     }
 
@@ -135,10 +222,32 @@ fun PlayerScreen(
         }
     }
 
+    fun loadOnlineStream(source: StreamSource, seekPositionMs: Long) {
+        streamUrl = source.url
+        selectedStream = source
+        resolutionLabel = source.resolution.ifBlank { "AUTO" }
+        val headers = mutableMapOf("User-Agent" to MovieBoxConstants.USER_AGENT)
+        if (!source.cookie.isNullOrBlank()) {
+            headers["Cookie"] = source.cookie
+        }
+        val httpFactory = DefaultHttpDataSource.Factory()
+            .setAllowCrossProtocolRedirects(true)
+            .setConnectTimeoutMs(15000)
+            .setReadTimeoutMs(20000)
+            .setDefaultRequestProperties(headers)
+        val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+        val mediaSource = DefaultMediaSourceFactory(dataSourceFactory)
+            .createMediaSource(MediaItem.fromUri(source.url))
+        exoPlayer.setMediaSource(mediaSource)
+        exoPlayer.prepare()
+        if (seekPositionMs > 0L) {
+            exoPlayer.seekTo(seekPositionMs)
+        }
+    }
+
     LaunchedEffect(subjectId, season, episode, downloadId) {
         val saved = watchProgressDao.getByKey(progressKey)
         val resumeMs = saved?.positionMs ?: 0L
-        var streamCookie: String? = null
         var offlineFile: File? = null
 
         val lookupId = downloadId?.takeIf { it.isNotBlank() } ?: DownloadEntity.makeId(subjectId, season, episode)
@@ -160,55 +269,56 @@ fun PlayerScreen(
                 exoPlayer.seekTo(resumeMs)
             }
         } else if (!downloadId.isNullOrBlank()) {
+            isBuffering = false
             errorMsg = "${KinoErrorCode.ERR_STORAGE_IO.code}: Offline file not found on disk"
         } else {
-            val resolvedUrl = try {
+            try {
                 val playInfo = api.getPlayInfo(subjectId, season, episode)
+                availableStreams = playInfo.streams
                 val best = playInfo.streams.firstOrNull()
                 if (best != null) {
-                    resolutionLabel = best.resolution
-                    streamCookie = best.cookie
-                    best.url
+                    loadOnlineStream(best, resumeMs)
                 } else {
+                    isBuffering = false
                     errorMsg = "${KinoErrorCode.ERR_STREAM_NOT_FOUND.code}: No playable stream returned"
-                    null
                 }
             } catch (e: KinoException) {
+                isBuffering = false
                 errorMsg = e.displayMessage
-                null
             } catch (e: Exception) {
+                isBuffering = false
                 errorMsg = "${KinoErrorCode.ERR_API_HTTP.code}: ${e.message ?: "Failed to load stream"}"
-                null
             }
+        }
+    }
 
-            if (resolvedUrl != null) {
-                streamUrl = resolvedUrl
-                val headers = mutableMapOf(
-                    "User-Agent" to MovieBoxConstants.USER_AGENT
-                )
-                if (!streamCookie.isNullOrBlank()) {
-                    headers["Cookie"] = streamCookie
-                }
-                val httpFactory = DefaultHttpDataSource.Factory()
-                    .setAllowCrossProtocolRedirects(true)
-                    .setConnectTimeoutMs(15000)
-                    .setReadTimeoutMs(20000)
-                    .setDefaultRequestProperties(headers)
-                val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-                val mediaSource = DefaultMediaSourceFactory(dataSourceFactory)
-                    .createMediaSource(MediaItem.fromUri(resolvedUrl))
-                exoPlayer.setMediaSource(mediaSource)
-                exoPlayer.prepare()
-                if (resumeMs > 0L) {
-                    exoPlayer.seekTo(resumeMs)
-                }
-            }
+    // Auto-hide controls after 4s while playing (Shinsei Anime behavior)
+    LaunchedEffect(showControls, isPlaying, showSettingsSheet, isDraggingSlider, isLocked) {
+        if (showControls && isPlaying && !showSettingsSheet && !isDraggingSlider && !isLocked) {
+            delay(4000L)
+            showControls = false
+        }
+    }
+
+    LaunchedEffect(showUnlockPill) {
+        if (showUnlockPill) {
+            delay(2500L)
+            showUnlockPill = false
+        }
+    }
+
+    LaunchedEffect(doubleTapFeedback?.key) {
+        if (doubleTapFeedback != null) {
+            delay(550L)
+            doubleTapFeedback = null
         }
     }
 
     LaunchedEffect(exoPlayer) {
         while (true) {
-            positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            if (!isDraggingSlider) {
+                positionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            }
             durationMs = exoPlayer.duration.coerceAtLeast(0L)
             isPlaying = exoPlayer.isPlaying
             if (positionMs > 0L) {
@@ -220,6 +330,11 @@ fun PlayerScreen(
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING ||
+                    (playbackState == Player.STATE_IDLE && streamUrl == null && errorMsg == null)
+            }
+
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (!playing) {
@@ -231,6 +346,7 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                isBuffering = false
                 val typedCode = when (error.errorCode) {
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> KinoErrorCode.ERR_NET_OFFLINE
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> KinoErrorCode.ERR_NET_TIMEOUT
@@ -264,24 +380,35 @@ fun PlayerScreen(
         }
     }
 
+    val curPos = if (isDraggingSlider) sliderDragPos.toLong() else positionMs
+    val maxDur = durationMs.coerceAtLeast(1L)
+    val remainingMs = (durationMs - curPos).coerceAtLeast(0L)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(Unit) {
+            .pointerInput(isLocked) {
                 detectTapGestures(
-                    onTap = { showControls = !showControls },
+                    onTap = {
+                        if (isLocked) {
+                            showUnlockPill = !showUnlockPill
+                        } else {
+                            showControls = !showControls
+                        }
+                    },
                     onDoubleTap = { offset ->
-                        val width = size.width
-                        val delta = if (offset.x < width / 2f) -10_000L else 10_000L
-                        val target = (exoPlayer.currentPosition + delta).coerceIn(0L, exoPlayer.duration.coerceAtLeast(0L))
+                        if (isLocked) {
+                            showUnlockPill = true
+                            return@detectTapGestures
+                        }
+                        val isForward = offset.x > size.width / 2f
+                        val delta = if (isForward) 10_000L else -10_000L
+                        val target = (exoPlayer.currentPosition + delta)
+                            .coerceIn(0L, exoPlayer.duration.coerceAtLeast(0L))
                         exoPlayer.seekTo(target)
                         positionMs = target
-                        seekHint = if (delta < 0) "-10s" else "+10s"
-                        scope.launch {
-                            delay(700L)
-                            seekHint = null
-                        }
+                        doubleTapFeedback = DoubleTapFeedback(isForward = isForward)
                     }
                 )
             }
@@ -291,72 +418,198 @@ fun PlayerScreen(
                 PlayerView(ctx).apply {
                     player = exoPlayer
                     useController = false
+                    this.resizeMode = resizeMode
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
                 }
             },
+            update = { view ->
+                if (view.resizeMode != resizeMode) {
+                    view.resizeMode = resizeMode
+                }
+            },
             modifier = Modifier.fillMaxSize()
         )
 
-        if (streamUrl == null && errorMsg == null) {
-            CircularProgressIndicator(color = KinoGold, modifier = Modifier.align(Alignment.Center))
-        }
-
-        errorMsg?.let { msg ->
-            Text(
-                text = msg,
-                style = KinoTypography.bodyMedium,
-                color = KinoSignal,
-                modifier = Modifier.align(Alignment.Center)
-            )
-        }
-
-        seekHint?.let { hint ->
-            TechBadge(
-                text = hint,
-                accent = KinoGold,
-                background = KinoScrim,
-                modifier = Modifier.align(Alignment.Center)
-            )
-        }
-
-        if (showControls) {
+        // Shinsei Anime radial double-tap ripple feedback
+        doubleTapFeedback?.let { feedback ->
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(KinoScrim.copy(alpha = 0.55f))
-                    .padding(16.dp)
+                    .align(if (feedback.isForward) Alignment.CenterEnd else Alignment.CenterStart),
+                contentAlignment = if (feedback.isForward) Alignment.CenterEnd else Alignment.CenterStart
             ) {
-                // Top Bar
+                DoubleTapRippleIndicator(isForward = feedback.isForward)
+            }
+        }
+
+        errorMsg?.let { msg ->
+            Column(
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(text = msg, style = KinoTypography.bodyMedium, color = KinoSignal)
+            }
+        }
+
+        // Screen Lock Unlock Pill
+        AnimatedVisibility(
+            visible = isLocked && showUnlockPill,
+            enter = fadeIn(tween(200)),
+            exit = fadeOut(tween(200)),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 28.dp)
+        ) {
+            Surface(
+                onClick = {
+                    isLocked = false
+                    showUnlockPill = false
+                    showControls = true
+                },
+                shape = RoundedCornerShape(24.dp),
+                color = Color.Black.copy(alpha = 0.82f),
+                border = BorderStroke(1.dp, KinoBorder)
+            ) {
                 Row(
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(Icons.Default.LockOpen, contentDescription = "Unlock", tint = KinoIvory, modifier = Modifier.size(18.dp))
+                    Text("Screen Locked · Tap to Unlock", color = KinoIvory, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        // Netflix + Shinsei Anime Controls Overlay
+        AnimatedVisibility(
+            visible = showControls && !isLocked,
+            enter = fadeIn(tween(220)),
+            exit = fadeOut(tween(220))
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                // Top & bottom gradient scrims
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .align(Alignment.TopCenter),
-                    verticalAlignment = Alignment.CenterVertically
+                        .height(100.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.78f), Color.Transparent)
+                            )
+                        )
+                        .align(Alignment.TopCenter)
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(145.dp)
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Transparent, Color.Black.copy(alpha = 0.88f))
+                            )
+                        )
+                        .align(Alignment.BottomCenter)
+                )
+
+                // TOP BAR: [Quality Pill]    Centered Title / Ep    [×]
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp)
+                        .align(Alignment.TopCenter)
                 ) {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = KinoIvory)
+                    Surface(
+                        onClick = { if (availableStreams.isNotEmpty()) showSettingsSheet = true },
+                        shape = RoundedCornerShape(8.dp),
+                        color = Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier.align(Alignment.CenterStart)
+                    ) {
+                        Text(
+                            text = resolutionLabel,
+                            color = KinoIvory,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
                     }
-                    Spacer(modifier = Modifier.width(8.dp))
+
+                    val headerTitle = if (season > 0 || episode > 0) {
+                        "S%d: E%d \"%s\"".format(season, episode, title)
+                    } else {
+                        title
+                    }
                     Text(
-                        text = title,
-                        style = KinoTypography.titleMedium,
+                        text = headerTitle,
                         color = KinoIvory,
-                        modifier = Modifier.weight(1f)
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(horizontal = 88.dp)
                     )
-                    if (season > 0 || episode > 0) {
-                        TechBadge(text = "S%02d·E%02d".format(season, episode), accent = KinoGold)
-                        Spacer(modifier = Modifier.width(6.dp))
+
+                    IconButton(
+                        onClick = onBack,
+                        modifier = Modifier.align(Alignment.CenterEnd)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = KinoIvory,
+                            modifier = Modifier.size(24.dp)
+                        )
                     }
-                    TechBadge(text = resolutionLabel, accent = KinoIvory)
                 }
 
-                // Center Transport Controls
+                // LEFT BRIGHTNESS SLIDER (Netflix reference)
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 22.dp)
+                        .pointerInput(Unit) {
+                            detectVerticalDragGestures { _, dragAmount ->
+                                applyBrightness(brightness - (dragAmount / 320f))
+                            }
+                        },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.BrightnessHigh,
+                        contentDescription = "Brightness",
+                        tint = KinoIvory,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(4.dp)
+                            .height(110.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color.White.copy(alpha = 0.28f)),
+                        contentAlignment = Alignment.BottomCenter
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .fillMaxHeight(brightness)
+                                .clip(RoundedCornerShape(4.dp))
+                                .background(KinoIvory)
+                        )
+                    }
+                }
+
+                // CENTER TRANSPORT: [-10]  [▶ / ⏸ / Spinner]  [+10]
                 Row(
                     modifier = Modifier.align(Alignment.Center),
-                    horizontalArrangement = Arrangement.spacedBy(28.dp),
+                    horizontalArrangement = Arrangement.spacedBy(42.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     IconButton(
@@ -364,69 +617,303 @@ fun PlayerScreen(
                             val target = (exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)
                             exoPlayer.seekTo(target)
                             positionMs = target
-                        }
-                    ) {
-                        Icon(Icons.Default.Replay10, contentDescription = "Rewind 10s", tint = KinoIvory, modifier = Modifier.size(36.dp))
-                    }
-
-                    IconButton(
-                        onClick = {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
                         },
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(KinoSquircleShape(18.dp))
-                            .background(KinoGold)
+                        modifier = Modifier.size(56.dp)
                     ) {
                         Icon(
-                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = KinoVoid,
-                            modifier = Modifier.size(36.dp)
+                            imageVector = Icons.Default.Replay10,
+                            contentDescription = "Rewind 10s",
+                            tint = KinoIvory,
+                            modifier = Modifier.size(38.dp)
                         )
                     }
 
+                    if (streamUrl == null && errorMsg == null) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            CircularProgressIndicator(
+                                color = NetflixRed,
+                                strokeWidth = 3.dp,
+                                modifier = Modifier.size(52.dp)
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = "Loading stream...",
+                                color = KinoIvory,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    } else if (isBuffering) {
+                        CircularProgressIndicator(
+                            color = NetflixRed,
+                            strokeWidth = 3.dp,
+                            modifier = Modifier.size(58.dp)
+                        )
+                    } else {
+                        IconButton(
+                            onClick = {
+                                if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            },
+                            modifier = Modifier.size(68.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                contentDescription = if (isPlaying) "Pause" else "Play",
+                                tint = KinoIvory,
+                                modifier = Modifier.size(48.dp)
+                            )
+                        }
+                    }
+
                     IconButton(
                         onClick = {
-                            val maxDur = exoPlayer.duration.coerceAtLeast(0L)
-                            val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(maxDur)
+                            val max = exoPlayer.duration.coerceAtLeast(0L)
+                            val target = (exoPlayer.currentPosition + 10_000L).coerceAtMost(max)
                             exoPlayer.seekTo(target)
                             positionMs = target
-                        }
+                        },
+                        modifier = Modifier.size(56.dp)
                     ) {
-                        Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = KinoIvory, modifier = Modifier.size(36.dp))
+                        Icon(
+                            imageVector = Icons.Default.Forward10,
+                            contentDescription = "Forward 10s",
+                            tint = KinoIvory,
+                            modifier = Modifier.size(38.dp)
+                        )
                     }
                 }
 
-                // Bottom Seekbar
+                // BOTTOM BAR: Netflix red scrubber + remaining time + action bar (no dub/sub)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 10.dp)
                         .align(Alignment.BottomCenter)
                 ) {
-                    val sliderMax = durationMs.coerceAtLeast(1L).toFloat()
-                    Slider(
-                        value = positionMs.toFloat().coerceIn(0f, sliderMax),
-                        onValueChange = { newVal ->
-                            positionMs = newVal.toLong()
-                            exoPlayer.seekTo(positionMs)
-                        },
-                        valueRange = 0f..sliderMax,
-                        colors = SliderDefaults.colors(
-                            thumbColor = KinoGold,
-                            activeTrackColor = KinoGold,
-                            inactiveTrackColor = KinoElevated
-                        )
-                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(text = formatDurationMs(positionMs), style = KinoTimerMono, color = KinoIvory)
-                        Text(text = formatDurationMs(durationMs), style = KinoTimerMono, color = KinoGold)
+                        Slider(
+                            value = curPos.toFloat().coerceIn(0f, maxDur.toFloat()),
+                            onValueChange = {
+                                isDraggingSlider = true
+                                sliderDragPos = it
+                            },
+                            onValueChangeFinished = {
+                                isDraggingSlider = false
+                                val target = sliderDragPos.toLong()
+                                positionMs = target
+                                exoPlayer.seekTo(target)
+                            },
+                            valueRange = 0f..maxDur.toFloat(),
+                            colors = SliderDefaults.colors(
+                                thumbColor = NetflixRed,
+                                activeTrackColor = NetflixRed,
+                                inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                            ),
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = if (durationMs > 0L) formatDurationMs(remainingMs) else formatDurationMs(curPos),
+                            style = KinoTimerMono,
+                            color = KinoIvory
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 2.dp, bottom = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        NetflixActionItem(
+                            icon = Icons.Default.Speed,
+                            label = "Speed (${playbackSpeed}x)",
+                            onClick = { showSettingsSheet = true }
+                        )
+                        NetflixActionItem(
+                            icon = Icons.Default.Lock,
+                            label = "Lock",
+                            onClick = {
+                                isLocked = true
+                                showControls = false
+                                showUnlockPill = true
+                            }
+                        )
+                        NetflixActionItem(
+                            icon = Icons.Default.HighQuality,
+                            label = resolutionLabel,
+                            onClick = { showSettingsSheet = true }
+                        )
+                        NetflixActionItem(
+                            icon = Icons.Default.AspectRatio,
+                            label = if (resizeMode == AspectRatioFrameLayout.RESIZE_MODE_ZOOM) "Fill" else "Fit",
+                            onClick = {
+                                resizeMode = if (resizeMode == AspectRatioFrameLayout.RESIZE_MODE_FIT) {
+                                    AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                                } else {
+                                    AspectRatioFrameLayout.RESIZE_MODE_FIT
+                                }
+                            }
+                        )
                     }
                 }
             }
         }
+    }
+
+    // Shinsei Anime-style Speed & Quality ModalBottomSheet
+    if (showSettingsSheet) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { showSettingsSheet = false },
+            sheetState = sheetState,
+            containerColor = KinoSurface
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 14.dp)
+            ) {
+                if (availableStreams.isNotEmpty()) {
+                    Text(
+                        text = "Video Quality",
+                        color = KinoIvory,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 15.sp,
+                        modifier = Modifier.padding(bottom = 10.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 18.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (stream in availableStreams.distinctBy { it.resolution }.take(4)) {
+                            val selected = selectedStream?.url == stream.url
+                            Surface(
+                                onClick = {
+                                    val resumeAt = exoPlayer.currentPosition.coerceAtLeast(0L)
+                                    loadOnlineStream(stream, resumeAt)
+                                    showSettingsSheet = false
+                                },
+                                shape = KinoSquircleShape(10.dp),
+                                color = if (selected) NetflixRed else Color.White.copy(alpha = 0.1f)
+                            ) {
+                                Text(
+                                    text = stream.resolution.ifBlank { "Stream" },
+                                    color = KinoIvory,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = "Playback Speed",
+                    color = KinoIvory,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 15.sp,
+                    modifier = Modifier.padding(bottom = 10.dp)
+                )
+                val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 22.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    for (s in speeds) {
+                        val selected = playbackSpeed == s
+                        Surface(
+                            onClick = {
+                                playbackSpeed = s
+                                exoPlayer.setPlaybackSpeed(s)
+                                showSettingsSheet = false
+                            },
+                            shape = KinoSquircleShape(10.dp),
+                            color = if (selected) NetflixRed else Color.White.copy(alpha = 0.1f)
+                        ) {
+                            Text(
+                                text = "${s}x",
+                                color = KinoIvory,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun NetflixActionItem(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = Color.Transparent
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = KinoIvory,
+                modifier = Modifier.size(18.dp)
+            )
+            Text(
+                text = label,
+                color = KinoIvory,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun DoubleTapRippleIndicator(isForward: Boolean) {
+    val animAlpha = remember { Animatable(0.7f) }
+    LaunchedEffect(Unit) {
+        animAlpha.animateTo(0f, animationSpec = tween(500, easing = FastOutSlowInEasing))
+    }
+
+    Box(
+        modifier = Modifier
+            .size(160.dp)
+            .clip(CircleShape)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(
+                        NetflixRed.copy(alpha = animAlpha.value),
+                        Color.Transparent
+                    )
+                )
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = if (isForward) "+10s" else "-10s",
+            color = KinoIvory.copy(alpha = animAlpha.value),
+            fontWeight = FontWeight.Bold,
+            fontSize = 18.sp
+        )
     }
 }

@@ -152,14 +152,14 @@ fun HomeScreen(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                KinoLogoMark(size = 26.dp)
+                                KinoLogoMark(size = 24.dp)
                                 Spacer(modifier = Modifier.width(8.dp))
                                 Text(
-                                    text = "KINOBOX",
+                                    text = "SCREENPLAY",
                                     color = KinoIvory,
-                                    fontSize = 16.sp,
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 2.sp
+                                    letterSpacing = 2.5.sp
                                 )
                             }
                             val surprisePool = remember(filteredSections, rawSections) {

@@ -66,7 +66,7 @@ class DownloadService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "KinoBox Vault Downloads",
+                "Screenplay Downloads",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Background media download progress"
@@ -77,7 +77,7 @@ class DownloadService : Service() {
     }
 
     private fun buildNotification(state: DownloadNotificationState): Notification {
-        val title = state.activeTitle.ifBlank { "KinoBox Vault" }
+        val title = state.activeTitle.ifBlank { "Screenplay Downloads" }
         val contentText = when {
             state.isPausedForNetwork -> "Paused · Waiting for network"
             state.totalBytes > 0L -> {

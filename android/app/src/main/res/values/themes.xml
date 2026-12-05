@@ -7,7 +7,7 @@
 
     <style name="Theme.KinoBox.Splash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">@color/kino_void</item>
-        <item name="windowSplashScreenAnimatedIcon">@drawable/kino_logo</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/screenplay_mark</item>
         <item name="postSplashScreenTheme">@style/Theme.KinoBox</item>
     </style>
 </resources>

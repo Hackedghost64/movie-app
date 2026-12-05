@@ -272,7 +272,7 @@ private fun KinoNavigationRoot(app: KinoApp) {
                     route = "player/{subjectId}?title={title}&cover={cover}&type={type}&se={se}&ep={ep}&downloadId={downloadId}",
                     arguments = listOf(
                         navArgument("subjectId") { type = NavType.StringType },
-                        navArgument("title") { type = NavType.StringType; defaultValue = "KinoBox" },
+                        navArgument("title") { type = NavType.StringType; defaultValue = "Screenplay" },
                         navArgument("cover") { type = NavType.StringType; defaultValue = "" },
                         navArgument("type") { type = NavType.IntType; defaultValue = 1 },
                         navArgument("se") { type = NavType.IntType; defaultValue = 0 },

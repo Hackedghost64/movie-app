@@ -289,15 +289,16 @@ fun SearchScreen(
                 }
                 else -> {
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 104.dp),
+                        columns = GridCells.Fixed(3),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(results, key = { it.subjectId }) { item ->
                             CinemaPosterCard(
                                 item = item,
                                 onClick = { onOpenDetail(item.subjectId) },
+                                showTitle = false,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -313,15 +314,13 @@ private fun RecommendedSearchRow(
     item: SubjectItem,
     onClick: () -> Unit
 ) {
-    val shape = KinoSquircleShape(12.dp)
+    val shape = KinoSquircleShape(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(KinoSurface)
-            .border(0.8.dp, KinoBorder, shape)
             .clickable(onClick = onClick)
-            .padding(8.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         AsyncImage(
@@ -329,10 +328,10 @@ private fun RecommendedSearchRow(
             contentDescription = item.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier
-                .width(108.dp)
-                .height(62.dp)
+                .width(128.dp)
+                .height(72.dp)
                 .clip(KinoSquircleShape(8.dp))
-                .background(KinoElevated)
+                .background(KinoSurface)
         )
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
@@ -343,21 +342,37 @@ private fun RecommendedSearchRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(modifier = Modifier.height(3.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TechBadge(text = if (item.isSeries) "SERIES" else "FILM", accent = KinoSlate)
-                if (item.releaseYear.isNotBlank()) TechBadge(text = item.releaseYear, accent = KinoSlate)
-                if (item.rating.isNotBlank()) TechBadge(text = "★ ${item.rating}", accent = KinoGold)
+            val meta = listOfNotNull(
+                if (item.isSeries) "Series" else "Movie",
+                item.releaseYear.takeIf { it.isNotBlank() },
+                item.rating.takeIf { it.isNotBlank() }?.let { "★ $it" }
+            ).joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = meta,
+                    style = KinoTypography.bodySmall,
+                    color = KinoSlate,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
-        Icon(
-            Icons.Default.PlayArrow,
-            contentDescription = "Open",
-            tint = KinoIvory,
+        Box(
             modifier = Modifier
-                .padding(horizontal = 6.dp)
-                .size(22.dp)
-        )
+                .padding(start = 8.dp)
+                .size(34.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .border(1.dp, Color.White.copy(alpha = 0.25f), androidx.compose.foundation.shape.CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                Icons.Default.PlayArrow,
+                contentDescription = "Open",
+                tint = KinoIvory,
+                modifier = Modifier.size(18.dp)
+            )
+        }
     }
 }
 

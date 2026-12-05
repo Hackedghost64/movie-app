@@ -358,13 +358,19 @@ fun DetailScreen(
                                             selectedSeasonIdx = idx
                                             selectedEpisodeNumbers.clear()
                                         },
-                                        shape = KinoSquircleShape(10.dp),
-                                        label = { Text("S%02d".format(season.seasonNumber), style = KinoTechMono) },
+                                        shape = KinoSquircleShape(18.dp),
+                                        label = { Text("Season ${season.seasonNumber}", style = KinoTypography.labelLarge) },
                                         colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = KinoGold,
-                                            selectedLabelColor = KinoVoid,
-                                            containerColor = KinoElevated,
-                                            labelColor = KinoSlate
+                                            selectedContainerColor = Color.White.copy(alpha = 0.14f),
+                                            selectedLabelColor = KinoIvory,
+                                            containerColor = Color.Transparent,
+                                            labelColor = KinoIvory.copy(alpha = 0.72f)
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = selected,
+                                            borderColor = Color.White.copy(alpha = 0.16f),
+                                            selectedBorderColor = Color.White.copy(alpha = 0.45f)
                                         )
                                     )
                                 }

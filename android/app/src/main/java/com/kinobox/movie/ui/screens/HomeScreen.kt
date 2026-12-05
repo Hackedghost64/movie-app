@@ -170,33 +170,27 @@ fun HomeScreen(
                             if (surprisePool.isNotEmpty()) {
                                 Row(
                                     modifier = Modifier
-                                        .clip(KinoSquircleShape(10.dp))
-                                        .background(KinoGold.copy(alpha = 0.14f))
-                                        .border(0.8.dp, KinoGold.copy(alpha = 0.55f), KinoSquircleShape(10.dp))
+                                        .clip(KinoSquircleShape(14.dp))
+                                        .background(Color.White.copy(alpha = 0.08f))
+                                        .border(0.8.dp, Color.White.copy(alpha = 0.18f), KinoSquircleShape(14.dp))
                                         .clickable {
                                             val pick = surprisePool.random()
                                             onOpenDetail(pick.subjectId)
                                         }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = "✦ SURPRISE ME",
-                                        style = KinoTechMono.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                        color = KinoGold
+                                        text = "✦ Surprise Me",
+                                        style = KinoTypography.labelSmall,
+                                        color = KinoIvory.copy(alpha = 0.9f)
                                     )
                                 }
-                            } else {
-                                Text(
-                                    text = "STREAM · SAVE",
-                                    style = KinoTechMono,
-                                    color = KinoSlate
-                                )
                             }
                         }
                         Spacer(modifier = Modifier.height(6.dp))
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             val chips = listOf(
                                 "ALL" to "For You",
                                 "FILMS" to "Movies",
@@ -208,24 +202,26 @@ fun HomeScreen(
                                 FilterChip(
                                     selected = selected,
                                     onClick = { activeFilter = key },
-                                    shape = KinoSquircleShape(14.dp),
+                                    shape = KinoSquircleShape(18.dp),
                                     label = {
                                         Text(
                                             text = label,
-                                            style = KinoTypography.labelLarge
+                                            style = KinoTypography.labelLarge.copy(
+                                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                            )
                                         )
                                     },
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = KinoIvory,
-                                        selectedLabelColor = KinoVoid,
-                                        containerColor = KinoElevated,
-                                        labelColor = KinoIvory
+                                        selectedContainerColor = Color.White.copy(alpha = 0.14f),
+                                        selectedLabelColor = KinoIvory,
+                                        containerColor = Color.Transparent,
+                                        labelColor = KinoIvory.copy(alpha = 0.72f)
                                     ),
                                     border = FilterChipDefaults.filterChipBorder(
                                         enabled = true,
                                         selected = selected,
-                                        borderColor = KinoBorder,
-                                        selectedBorderColor = KinoIvory
+                                        borderColor = Color.White.copy(alpha = 0.16f),
+                                        selectedBorderColor = Color.White.copy(alpha = 0.45f)
                                     )
                                 )
                             }

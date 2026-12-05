@@ -55,9 +55,11 @@ import com.kinobox.movie.ui.screens.PlayerScreen
 import com.kinobox.movie.ui.screens.SearchScreen
 import com.kinobox.movie.ui.theme.KinoBoxTheme
 import com.kinobox.movie.ui.theme.KinoGold
+import com.kinobox.movie.ui.theme.KinoIvory
 import com.kinobox.movie.ui.theme.KinoSlate
 import com.kinobox.movie.ui.theme.KinoSurface
 import com.kinobox.movie.ui.theme.KinoTechMono
+import com.kinobox.movie.ui.theme.KinoTypography
 import com.kinobox.movie.ui.theme.KinoVoid
 import kotlinx.coroutines.launch
 
@@ -136,13 +138,13 @@ private fun KinoNavigationRoot(app: KinoApp) {
                                     }
                                 },
                                 icon = { Icon(icon, contentDescription = label) },
-                                label = { Text(label, style = KinoTechMono) },
+                                label = { Text(label, style = KinoTypography.labelSmall) },
                                 colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = KinoGold,
-                                    selectedTextColor = KinoGold,
+                                    selectedIconColor = KinoIvory,
+                                    selectedTextColor = KinoIvory,
                                     unselectedIconColor = KinoSlate,
                                     unselectedTextColor = KinoSlate,
-                                    indicatorColor = KinoVoid
+                                    indicatorColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.10f)
                                 )
                             )
                         }

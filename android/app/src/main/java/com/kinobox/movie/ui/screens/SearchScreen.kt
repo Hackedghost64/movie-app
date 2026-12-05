@@ -48,7 +48,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -89,7 +91,7 @@ fun SearchScreen(
 
     val suggestions by repository.suggestions.collectAsState()
     val homeFeed by repository.homeFeed.collectAsState()
-    val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
 
     val recommendedPool = remember(suggestions, homeFeed, selectedFilter) {
         val base = if (suggestions.isNotEmpty()) {
@@ -157,15 +159,7 @@ fun SearchScreen(
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = {
-                val trimmed = query.trim()
-                if (trimmed.isNotEmpty()) {
-                    scope.launch {
-                        isLoading = true
-                        runCatching { api.search(trimmed, subjectType = selectedFilter) }
-                            .onSuccess { results = it }
-                        isLoading = false
-                    }
-                }
+                focusManager.clearFocus()
             }),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedContainerColor = KinoSurface,
@@ -193,28 +187,41 @@ fun SearchScreen(
                 FilterChip(
                     selected = selected,
                     onClick = { selectedFilter = type },
-                    shape = KinoSquircleShape(12.dp),
+                    shape = KinoSquircleShape(18.dp),
                     label = { Text(label, style = KinoTypography.labelLarge) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = KinoIvory,
-                        selectedLabelColor = KinoVoid,
-                        containerColor = KinoElevated,
-                        labelColor = KinoSlate
+                        selectedContainerColor = Color.White.copy(alpha = 0.14f),
+                        selectedLabelColor = KinoIvory,
+                        containerColor = Color.Transparent,
+                        labelColor = KinoIvory.copy(alpha = 0.72f)
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = selected,
+                        borderColor = Color.White.copy(alpha = 0.16f),
+                        selectedBorderColor = Color.White.copy(alpha = 0.45f)
                     )
                 )
             }
             val quickTags = listOf("Action", "Hindi", "Sci-Fi", "Thriller", "Comedy")
             items(quickTags) { tag ->
+                val tagSelected = query.equals(tag, ignoreCase = true)
                 FilterChip(
-                    selected = query.equals(tag, ignoreCase = true),
+                    selected = tagSelected,
                     onClick = { query = tag },
-                    shape = KinoSquircleShape(12.dp),
+                    shape = KinoSquircleShape(18.dp),
                     label = { Text(tag, style = KinoTypography.bodySmall) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = KinoGold,
-                        selectedLabelColor = KinoVoid,
-                        containerColor = KinoSurface,
-                        labelColor = KinoIvory
+                        selectedContainerColor = Color.White.copy(alpha = 0.14f),
+                        selectedLabelColor = KinoIvory,
+                        containerColor = Color.Transparent,
+                        labelColor = KinoIvory.copy(alpha = 0.72f)
+                    ),
+                    border = FilterChipDefaults.filterChipBorder(
+                        enabled = true,
+                        selected = tagSelected,
+                        borderColor = Color.White.copy(alpha = 0.16f),
+                        selectedBorderColor = Color.White.copy(alpha = 0.45f)
                     )
                 )
             }

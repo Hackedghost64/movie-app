@@ -30,6 +30,16 @@ object FuzzySearch {
         else if (titleLower.startsWith(rawLowerQuery)) total += 120
         else if (titleLower.contains(rawLowerQuery)) total += 80
 
+        val compactTitle = titleLower.replace(Regex("[^a-z0-9]"), "")
+        val compactQuery = rawLowerQuery.replace(Regex("[^a-z0-9]"), "")
+        if (compactQuery.length >= 3) {
+            when {
+                compactTitle == compactQuery -> total += 180
+                compactTitle.startsWith(compactQuery) -> total += 130
+                compactTitle.contains(compactQuery) -> total += 95
+            }
+        }
+
         for (token in tokens) {
             var bestTokenScore = 0
             for (word in haystackWords) {

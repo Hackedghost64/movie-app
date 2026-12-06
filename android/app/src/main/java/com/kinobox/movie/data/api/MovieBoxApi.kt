@@ -1,6 +1,9 @@
 package com.kinobox.movie.data.api
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -260,6 +263,36 @@ class MovieBoxApi(
         perPage: Int = 20,
         subjectType: Int? = null
     ): List<SubjectItem> = withContext(Dispatchers.IO) {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return@withContext emptyList()
+
+        val spaced = trimmed.replace(Regex("[-_]+"), " ").replace(Regex("\\s+"), " ").trim()
+        val collapsed = trimmed.replace(Regex("[-_\\s]+"), "").trim()
+        val variants = buildList {
+            if (spaced.isNotEmpty()) add(spaced)
+            if (collapsed.isNotEmpty() && !collapsed.equals(spaced, ignoreCase = true)) add(collapsed)
+            if (isEmpty()) add(trimmed)
+        }.take(2)
+
+        val merged = coroutineScope {
+            variants.map { variant ->
+                async {
+                    runCatching { searchSingle(variant, page, perPage, subjectType) }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten().distinctBy { it.subjectId }
+        }
+
+        val ranked = FuzzySearch.filterAndRank(merged, trimmed)
+        val remainder = merged.filter { m -> ranked.none { it.subjectId == m.subjectId } }
+        ranked + remainder
+    }
+
+    private suspend fun searchSingle(
+        keyword: String,
+        page: Int,
+        perPage: Int,
+        subjectType: Int?
+    ): List<SubjectItem> {
         val body = JSONObject()
             .put("page", page)
             .put("perPage", perPage)
@@ -272,7 +305,7 @@ class MovieBoxApi(
             path = "/wefeed-mobile-bff/subject-api/search/v2",
             jsonBody = body
         )
-        parseSearchResults(json)
+        return parseSearchResults(json)
     }
 
     suspend fun getSubjectDetail(subjectId: String): SubjectItem? = withContext(Dispatchers.IO) {
@@ -653,13 +686,17 @@ class MovieBoxApi(
                 for (j in 0 until nestedSubjects.length()) {
                     val sObj = nestedSubjects.optJSONObject(j) ?: continue
                     parseSubject(sObj)?.let { item ->
-                        if (seen.add(item.subjectId)) out.add(item)
+                        if ((item.subjectType == 1 || item.subjectType == 2 || item.subjectType == 7) && seen.add(item.subjectId)) {
+                            out.add(item)
+                        }
                     }
                 }
             } else {
                 val subjectObj = obj.optJSONObject("subject") ?: obj
                 parseSubject(subjectObj)?.let { item ->
-                    if (seen.add(item.subjectId)) out.add(item)
+                    if ((item.subjectType == 1 || item.subjectType == 2 || item.subjectType == 7) && seen.add(item.subjectId)) {
+                        out.add(item)
+                    }
                 }
             }
         }

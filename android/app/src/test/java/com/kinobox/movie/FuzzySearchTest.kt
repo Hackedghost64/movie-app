@@ -44,4 +44,17 @@ class FuzzySearchTest {
         val res = FuzzySearch.filterAndRank(items, "avatar")
         assertEquals("Avatar", res.first().title)
     }
+
+    @Test
+    fun hyphenatedQuery_matchesSpacedAndCollapsedTitles() {
+        val items = listOf(
+            SubjectItem(subjectId = "20", title = "Hanuman Ansh [Hindi]", coverUrl = ""),
+            SubjectItem(subjectId = "21", title = "Hanu Man [Hindi]", coverUrl = ""),
+            SubjectItem(subjectId = "22", title = "Hanuman", coverUrl = "")
+        )
+        val res = FuzzySearch.filterAndRank(items, "hanu-man")
+        assertEquals(3, res.size)
+        assertTrue(res.take(2).any { it.subjectId == "21" })
+        assertTrue(res.take(2).any { it.subjectId == "22" })
+    }
 }

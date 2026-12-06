@@ -277,28 +277,90 @@ class MovieBoxApi(
             if (isEmpty()) add(trimmed)
         }.take(2)
 
-        val merged = coroutineScope {
-            val deferreds = variants.map { variant ->
+        val (merged, suggestWords) = coroutineScope {
+            val variantDeferreds = variants.map { variant ->
                 async {
                     runCatching { searchSingle(variant, page, perPage, subjectType) }
                 }
             }
-            val outcomes = deferreds.awaitAll()
+            val suggestDeferred = async {
+                if (page == 1 && trimmed.length >= 2) {
+                    runCatching { fetchH5SearchSuggestions(trimmed, 6) }.getOrDefault(emptyList())
+                } else {
+                    emptyList()
+                }
+            }
+
+            val outcomes = variantDeferreds.awaitAll()
             val successes = outcomes.mapNotNull { it.getOrNull() }
-            if (successes.isEmpty()) {
+            val suggestions = suggestDeferred.await()
+            if (successes.isEmpty() && suggestions.isEmpty()) {
                 outcomes.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
             }
-            successes.flatten().distinctBy { it.subjectId }
+            successes.flatten().distinctBy { it.subjectId } to suggestions
         }
 
-        val withPage2 = if (page == 1 && merged.size < 12 && variants.isNotEmpty()) {
-            val extra = runCatching { searchSingle(variants.first(), 2, perPage, subjectType) }.getOrDefault(emptyList())
-            (merged + extra).distinctBy { it.subjectId }
+        // Netflix-style typo recovery & similar-title expansion via H5 search-suggest every time
+        val existingVariantKeys = variants.map { it.lowercase() }.toSet()
+        val extraQueries = suggestWords
+            .map { cleanSuggestionQuery(it) }
+            .filter { it.length >= 2 && it.lowercase() !in existingVariantKeys }
+            .distinctBy { it.lowercase() }
+            .take(2)
+
+        val withTypoRecovery = if (extraQueries.isNotEmpty()) {
+            coroutineScope {
+                val extraResults = extraQueries.map { q ->
+                    async { runCatching { searchSingle(q, 1, perPage.coerceAtMost(15), subjectType) }.getOrDefault(emptyList()) }
+                }.awaitAll().flatten()
+                (merged + extraResults).distinctBy { it.subjectId }
+            }
         } else merged
 
-        val ranked = FuzzySearch.filterAndRank(withPage2, trimmed)
-        val remainder = withPage2.filter { m -> ranked.none { it.subjectId == m.subjectId } }
-        ranked + remainder
+        val withPage2 = if (page == 1 && withTypoRecovery.size < 12 && variants.isNotEmpty()) {
+            val extra = runCatching { searchSingle(variants.first(), 2, perPage, subjectType) }.getOrDefault(emptyList())
+            (withTypoRecovery + extra).distinctBy { it.subjectId }
+        } else withTypoRecovery
+
+        FuzzySearch.rankSearchCatalog(withPage2, trimmed)
+    }
+
+    private fun cleanSuggestionQuery(raw: String): String {
+        return raw
+            .replace(Regex("\\[[^\\]]*\\]"), " ")
+            .replace(Regex("\\([^)]*\\)"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun fetchH5SearchSuggestions(keyword: String, perPage: Int = 6): List<String> {
+        val bodyJson = JSONObject()
+            .put("keyword", keyword)
+            .put("perPage", perPage)
+            .toString()
+        val req = Request.Builder()
+            .url("${MovieBoxConstants.H5_BASE_URL}/wefeed-h5api-bff/subject/search-suggest")
+            .post(bodyJson.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("User-Agent", MovieBoxConstants.USER_AGENT)
+            .header("Referer", "${MovieBoxConstants.H5_BASE_URL}/")
+            .header("Accept", "application/json")
+            .header("X-Client-Info", """{"timezone":"Asia/Calcutta"}""")
+            .build()
+        val suggestClient = client.newBuilder()
+            .callTimeout(5, TimeUnit.SECONDS)
+            .build()
+        return suggestClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            val raw = resp.body?.string().orEmpty()
+            val root = runCatching { JSONObject(raw) }.getOrNull() ?: return emptyList()
+            val items = root.optJSONObject("data")?.optJSONArray("items") ?: return emptyList()
+            buildList {
+                for (i in 0 until items.length()) {
+                    val word = items.optJSONObject(i)?.optString("word")?.trim().orEmpty()
+                    if (word.isNotBlank()) add(word)
+                }
+            }
+        }
     }
 
     private suspend fun searchSingle(
@@ -825,6 +887,12 @@ class MovieBoxApi(
             detailPathCache[id] = parsedDetailPath
         }
 
+        val hasResource = obj.optBoolean("hasResource", true)
+        val countryName = obj.optString("countryName").trim()
+        val isRelatedSuggestion = countryName.startsWith("Also Watched", ignoreCase = true) ||
+            countryName.startsWith("Same Actor", ignoreCase = true) ||
+            countryName.startsWith("Similar Genre", ignoreCase = true)
+
         return SubjectItem(
             subjectId = id,
             title = title,
@@ -836,7 +904,9 @@ class MovieBoxApi(
             genre = genre,
             description = description,
             durationMinutes = durationSec / 60,
-            detailPath = parsedDetailPath
+            detailPath = parsedDetailPath,
+            hasResource = hasResource,
+            isRelatedSuggestion = isRelatedSuggestion
         )
     }
 

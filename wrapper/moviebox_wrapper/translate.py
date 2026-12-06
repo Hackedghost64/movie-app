@@ -16,7 +16,10 @@ from __future__ import annotations
 import base64
 import json
 import logging
+import math
 import re
+import unicodedata
+import urllib.request
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 logger = logging.getLogger(__name__)
@@ -175,7 +178,220 @@ def _extract_total(payload: Any) -> Optional[int]:
     return None
 
 
-def normalize_search(payload: Any) -> Dict[str, Any]:
+_CAM_TAG_RE = re.compile(r"(\[|\()\s*(hd)?cam(\s*|\]|\))|\bhdcam\b", re.IGNORECASE)
+_SUGGEST_BRACKET_RE = re.compile(r"\[[^\]]*\]|\([^)]*\)")
+_COMBINING_RE = re.compile(r"[\u0300-\u036f]")
+
+
+def _fold_text(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", str(text or "").strip())
+    return _COMBINING_RE.sub("", decomposed).lower()
+
+
+def _tokenize_search(text: str) -> List[str]:
+    return [tok for tok in re.split(r"[^a-z0-9]+", _fold_text(text)) if tok]
+
+
+def _is_subsequence(needle: str, haystack: str) -> bool:
+    i = 0
+    for ch in haystack:
+        if i < len(needle) and needle[i] == ch:
+            i += 1
+    return i == len(needle)
+
+
+def _levenshtein(a: str, b: str, max_limit: int) -> int:
+    if a == b:
+        return 0
+    if abs(len(a) - len(b)) > max_limit:
+        return max_limit + 1
+    prev = list(range(len(b) + 1))
+    for i, ca in enumerate(a, 1):
+        curr = [i]
+        row_min = i
+        for j, cb in enumerate(b, 1):
+            cost = 0 if ca == cb else 1
+            val = min(curr[-1] + 1, prev[j] + 1, prev[j - 1] + cost)
+            curr.append(val)
+            if val < row_min:
+                row_min = val
+        if row_min > max_limit:
+            return max_limit + 1
+        prev = curr
+    return prev[-1]
+
+
+def _item_has_resource(item: Dict[str, Any]) -> bool:
+    extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
+    val = item.get("hasResource") if "hasResource" in item else extra.get("hasResource", True)
+    return bool(val) if val is not None else True
+
+
+def _item_is_related(item: Dict[str, Any]) -> bool:
+    extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
+    country = str(item.get("countryName") or extra.get("countryName") or "").strip().lower()
+    return country.startswith(("also watched", "same actor", "similar genre"))
+
+
+def clean_suggestion_query(raw: str) -> str:
+    cleaned = _SUGGEST_BRACKET_RE.sub(" ", str(raw or ""))
+    return " ".join(cleaned.split()).strip()
+
+
+def fetch_h5_search_suggestions(keyword: str, per_page: int = 6, timeout: float = 4.0) -> List[str]:
+    q = str(keyword or "").strip()
+    if len(q) < 2:
+        return []
+    req = urllib.request.Request(
+        "https://officialmoviebox.com/wefeed-h5api-bff/subject/search-suggest",
+        data=json.dumps({"keyword": q, "perPage": per_page}).encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "User-Agent": "Mozilla/5.0",
+            "Referer": "https://officialmoviebox.com/",
+            "X-Client-Info": '{"timezone":"Asia/Calcutta"}',
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        items = ((data.get("data") or {}).get("items") or []) if isinstance(data, dict) else []
+        out: List[str] = []
+        for it in items:
+            if isinstance(it, dict):
+                w = str(it.get("word") or "").strip()
+                if w:
+                    out.append(w)
+        return out
+    except Exception:
+        return []
+
+
+def score_search_item(item: Dict[str, Any], tokens: List[str], norm_query: str) -> int:
+    title = str(item.get("title") or "")
+    title_norm = _fold_text(title)
+    extra = item.get("extra") if isinstance(item.get("extra"), dict) else {}
+    genre = str(item.get("genre") or extra.get("genre") or "")
+    year = str(item.get("year") or extra.get("releaseDate") or "")[:4]
+    haystack_words = _tokenize_search(f"{title_norm} {_fold_text(genre)} {year}")
+    if not haystack_words:
+        return 0
+
+    total = 0
+    if title_norm == norm_query:
+        total += 220
+    elif title_norm.startswith(norm_query):
+        total += 135
+    elif norm_query and norm_query in title_norm:
+        total += 90
+
+    compact_title = re.sub(r"[^a-z0-9]", "", title_norm)
+    compact_query = re.sub(r"[^a-z0-9]", "", norm_query)
+    if len(compact_query) >= 3:
+        if compact_title == compact_query:
+            total += 190
+        elif compact_title.startswith(compact_query):
+            total += 135
+        elif compact_query in compact_title:
+            total += 95
+
+    matched_tokens = 0
+    strong_matches = 0
+    token_score_sum = 0
+
+    for tok in tokens:
+        best = 0
+        for word in haystack_words:
+            if word == tok:
+                s = 65
+            elif word.startswith(tok):
+                s = 48
+            elif tok in word:
+                s = 35
+            else:
+                max_dist = 2 if len(tok) >= 6 else (1 if len(tok) >= 3 else 0)
+                if max_dist > 0 and abs(len(word) - len(tok)) <= max_dist:
+                    d = _levenshtein(tok, word, max_dist)
+                    s = 30 - d * 10 if d <= max_dist else 0
+                elif len(tok) >= 4 and _is_subsequence(tok, word):
+                    s = 18
+                else:
+                    s = 0
+            if s > best:
+                best = s
+        if best == 0 and len(tok) >= 4 and _is_subsequence(tok, compact_title):
+            best = 15
+        if best > 0:
+            matched_tokens += 1
+            if len(tok) >= 3 or best >= 45:
+                strong_matches += 1
+            token_score_sum += best
+
+    required = 1 if len(tokens) == 1 else int(math.ceil(len(tokens) * 0.6))
+    if matched_tokens < required or strong_matches == 0:
+        return 0
+
+    total += token_score_sum
+    if matched_tokens == len(tokens) and len(tokens) > 1:
+        total += 55
+    if _item_has_resource(item):
+        total += 25
+    else:
+        total -= 80
+    if _item_is_related(item):
+        total -= 45
+    if _CAM_TAG_RE.search(title):
+        total -= 25
+    return max(total, 1)
+
+
+def rank_search_items(items: List[Dict[str, Any]], query: str = "") -> List[Dict[str, Any]]:
+    if not items:
+        return []
+    has_playable = any(_item_has_resource(it) for it in items)
+    eligible = [it for it in items if _item_has_resource(it)] if has_playable else list(items)
+    tokens = _tokenize_search(query)
+    if not tokens:
+        return sorted(
+            eligible,
+            key=lambda it: (
+                not _item_has_resource(it),
+                _item_is_related(it),
+                bool(_CAM_TAG_RE.search(str(it.get("title") or ""))),
+            ),
+        )
+
+    norm_query = _fold_text(query)
+    matched: List[Tuple[int, Dict[str, Any]]] = []
+    remainder: List[Dict[str, Any]] = []
+    for it in eligible:
+        sc = score_search_item(it, tokens, norm_query)
+        if sc > 0:
+            matched.append((sc, it))
+        else:
+            remainder.append(it)
+
+    matched.sort(
+        key=lambda pair: (
+            -pair[0],
+            not _item_has_resource(pair[1]),
+            _item_is_related(pair[1]),
+            str(pair[1].get("title") or ""),
+        )
+    )
+    remainder.sort(
+        key=lambda it: (
+            not _item_has_resource(it),
+            _item_is_related(it),
+            bool(_CAM_TAG_RE.search(str(it.get("title") or ""))),
+        )
+    )
+    return [it for _, it in matched] + remainder
+
+
+def normalize_search(payload: Any, query: str = "") -> Dict[str, Any]:
     data_node = payload.get("data") if isinstance(payload, dict) else payload
     items: list[Dict[str, Any]] = []
     if isinstance(data_node, dict):
@@ -186,8 +402,9 @@ def normalize_search(payload: Any) -> Dict[str, Any]:
     if not items:
         items = _fallback_search_items(payload)
 
+    ranked = rank_search_items(items, query=query)
     total = _extract_total(payload)
-    return {"results": items, "count": len(items), "total": total}
+    return {"results": ranked, "count": len(ranked), "total": total}
 
 
 def _is_url_hit(url: str, path: str, require_media_ext: bool) -> bool:

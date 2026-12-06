@@ -51,6 +51,9 @@ class KinoRepository(
     private val _suggestions = MutableStateFlow<List<SubjectItem>>(emptyList())
     val suggestions: StateFlow<List<SubjectItem>> = _suggestions.asStateFlow()
 
+    private val _searchCatalog = MutableStateFlow<List<SubjectItem>>(emptyList())
+    val searchCatalog: StateFlow<List<SubjectItem>> = _searchCatalog.asStateFlow()
+
     @Volatile
     private var feedLoadedOnce = false
     @Volatile
@@ -103,6 +106,11 @@ class KinoRepository(
                 if (cached != null && (cached.hero != null || cached.sections.isNotEmpty())) {
                     _homeFeed.value = cached
                     _isHomeLoading.value = false
+                    val cachedItems = buildList {
+                        cached.hero?.let(::add)
+                        cached.sections.forEach { addAll(it.items) }
+                    }
+                    indexSubjects(cachedItems, persistToDb = false)
                 } else {
                     _isHomeLoading.value = true
                 }
@@ -141,7 +149,7 @@ class KinoRepository(
                     fresh.sections.forEach { addAll(it.items) }
                 }.distinctBy { it.subjectId }
                 if (allSubjects.isNotEmpty()) {
-                    cacheDao.upsertSubjects(allSubjects.map { CachedSubjectEntity.from(it) })
+                    indexSubjects(allSubjects, persistToDb = true)
                 }
             } catch (e: KinoException) {
                 _homeError.value = e.displayMessage
@@ -167,17 +175,54 @@ class KinoRepository(
         return HomeFeed(hero = cleanHero, sections = cleanSections)
     }
 
+    fun indexSubjects(items: List<SubjectItem>, persistToDb: Boolean = true) {
+        if (items.isEmpty()) return
+        val map = LinkedHashMap<String, SubjectItem>(_searchCatalog.value.size + items.size)
+        for (existing in _searchCatalog.value) {
+            map[existing.subjectId] = existing
+        }
+        for (incoming in items) {
+            val prev = map[incoming.subjectId]
+            map[incoming.subjectId] = if (prev == null) {
+                incoming
+            } else {
+                prev.copy(
+                    coverUrl = incoming.coverUrl.ifBlank { prev.coverUrl },
+                    backdropUrl = incoming.backdropUrl.ifBlank { prev.backdropUrl },
+                    releaseYear = incoming.releaseYear.ifBlank { prev.releaseYear },
+                    rating = incoming.rating.ifBlank { prev.rating },
+                    genre = incoming.genre.ifBlank { prev.genre },
+                    description = incoming.description.ifBlank { prev.description },
+                    detailPath = incoming.detailPath.ifBlank { prev.detailPath },
+                    hasResource = incoming.hasResource || prev.hasResource,
+                    isRelatedSuggestion = incoming.isRelatedSuggestion && prev.isRelatedSuggestion
+                )
+            }
+        }
+        _searchCatalog.value = map.values.toList()
+        if (persistToDb) {
+            scope.launch {
+                runCatching {
+                    cacheDao.upsertSubjects(items.distinctBy { it.subjectId }.map { CachedSubjectEntity.from(it) })
+                }
+            }
+        }
+    }
+
     fun ensureSuggestionsLoaded() {
         if (_suggestions.value.isNotEmpty() || suggestionsJob?.isActive == true) return
         suggestionsJob = scope.launch {
             val cachedLocal = cacheDao.getRecentSubjects().map { it.toSubjectItem() }
-            if (cachedLocal.isNotEmpty() && _suggestions.value.isEmpty()) {
-                _suggestions.value = cachedLocal
+            if (cachedLocal.isNotEmpty()) {
+                if (_suggestions.value.isEmpty()) {
+                    _suggestions.value = cachedLocal
+                }
+                indexSubjects(cachedLocal, persistToDb = false)
             }
             runCatching { api.getTrendingSuggestions() }.getOrNull()?.let { list ->
                 if (list.isNotEmpty()) {
                     _suggestions.value = list
-                    cacheDao.upsertSubjects(list.map { CachedSubjectEntity.from(it) })
+                    indexSubjects(list, persistToDb = true)
                 }
             }
         }
@@ -189,8 +234,10 @@ class KinoRepository(
             if (feed.hero?.subjectId == subjectId) feed.hero
             else feed.sections.asSequence().flatMap { it.items.asSequence() }.firstOrNull { it.subjectId == subjectId }
         }
-        val fromSuggestions = fromFeed ?: _suggestions.value.firstOrNull { it.subjectId == subjectId }
-        return fromSuggestions?.let { SubjectDetailBundle(subject = it, seasons = emptyList()) }
+        val fromPool = fromFeed
+            ?: _suggestions.value.firstOrNull { it.subjectId == subjectId }
+            ?: _searchCatalog.value.firstOrNull { it.subjectId == subjectId }
+        return fromPool?.let { SubjectDetailBundle(subject = it, seasons = emptyList()) }
     }
 
     suspend fun getDetailFast(subjectId: String): SubjectDetailBundle {

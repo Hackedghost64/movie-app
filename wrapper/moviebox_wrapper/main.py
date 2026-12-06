@@ -207,20 +207,69 @@ def keys_create(body: dict = Body(...)):
 def search(q: str = Query(min_length=1),
            page: int = 1, per_page: int = 20, type: Optional[int] = None,
            debug_raw: bool = False):
+    from .translate import clean_suggestion_query, fetch_h5_search_suggestions
     ep = Endpoints(state["store"].data["endpoints"]).get("search_v2")
     tab_id = {1: "Movie", 2: "TV"}.get(type, "MovieTV")
     spaced = " ".join(re.sub(r"[-_]+", " ", q).split()).strip() or q.strip()
-    body = {"page": page, "perPage": min(per_page, 20), "keyword": spaced, "tabId": tab_id}
-    if type is not None:
-        body["subjectType"] = type
+    collapsed = re.sub(r"[-_\s]+", "", q).strip()
+    variants = [spaced]
+    if collapsed and collapsed.lower() != spaced.lower():
+        variants.append(collapsed)
+
+    def _search_variant(kw: str) -> dict:
+        body = {"page": page, "perPage": min(per_page, 20), "keyword": kw, "tabId": tab_id}
+        if type is not None:
+            body["subjectType"] = type
+        return _call("search", f"search:{kw}:{page}:{per_page}:{type}:{tab_id}",
+                     lambda: state["client"].request(ep, json_body=body), debug_raw)
+
     try:
-        res = _call("search", f"search:{spaced}:{page}:{per_page}:{type}:{tab_id}",
-                    lambda: state["client"].request(ep, json_body=body), debug_raw)
+        res = _search_variant(variants[0])
     except UpstreamAuthError as exc:
         return _err(502, "UPSTREAM_AUTH_REJECTED", str(exc))
     except UpstreamNetworkError as exc:
         return _err(504, "UPSTREAM_UNREACHABLE", str(exc))
-    return res if debug_raw else {**res, "normalized": normalize_search(res.get("data"))}
+
+    if debug_raw:
+        return res
+
+    extra_queries = list(variants[1:])
+    if page == 1 and len(q.strip()) >= 2:
+        existing_lc = {v.lower() for v in variants}
+        for word in fetch_h5_search_suggestions(q.strip(), per_page=6):
+            cleaned = clean_suggestion_query(word)
+            if len(cleaned) >= 2 and cleaned.lower() not in existing_lc:
+                existing_lc.add(cleaned.lower())
+                extra_queries.append(cleaned)
+                if len(extra_queries) >= 3:
+                    break
+
+    merged_subjects: list[dict] = []
+    seen_ids: set[str] = set()
+
+    def _collect_subjects(payload_node: dict) -> None:
+        data_n = payload_node.get("data") if isinstance(payload_node, dict) else {}
+        results_n = (data_n.get("results") or []) if isinstance(data_n, dict) else []
+        for sec in results_n:
+            if not isinstance(sec, dict):
+                continue
+            for subj in (sec.get("subjects") or []):
+                if isinstance(subj, dict):
+                    sid = str(subj.get("subjectId") or subj.get("id") or "")
+                    if sid and sid not in seen_ids:
+                        seen_ids.add(sid)
+                        merged_subjects.append(subj)
+
+    _collect_subjects(res)
+    for kw in extra_queries:
+        try:
+            extra_res = _search_variant(kw)
+            _collect_subjects(extra_res)
+        except Exception:
+            pass
+
+    combined_data = {"results": [{"subjects": merged_subjects}]} if merged_subjects else res.get("data")
+    return {**res, "normalized": normalize_search(combined_data, query=q)}
 
 
 @app.get("/search/suggest")

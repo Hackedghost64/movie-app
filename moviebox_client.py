@@ -348,8 +348,23 @@ class MovieBoxClient:
         resp = self._request("POST", path, params=params, json_data=body)
         payload = resp.json()
 
-        if len(variants) > 1:
-            body2 = dict(body, keyword=variants[1])
+        extra_queries = list(variants[1:])
+        if page == 1 and len(cleaned) >= 2:
+            try:
+                from wrapper.moviebox_wrapper.translate import clean_suggestion_query, fetch_h5_search_suggestions
+                seen_q = {v.lower() for v in variants}
+                for word in fetch_h5_search_suggestions(cleaned, per_page=6):
+                    cq = clean_suggestion_query(word)
+                    if len(cq) >= 2 and cq.lower() not in seen_q:
+                        seen_q.add(cq.lower())
+                        extra_queries.append(cq)
+                        if len(extra_queries) >= 3:
+                            break
+            except Exception:
+                pass
+
+        for extra_kw in extra_queries:
+            body2 = dict(body, keyword=extra_kw)
             try:
                 p2 = self._request("POST", path, params=params, json_data=body2).json()
                 r1 = payload.get("data", {}).get("results") or []
@@ -364,6 +379,8 @@ class MovieBoxClient:
                             seen.add(sid)
                             s1.append(x)
                     r1[0]["subjects"] = s1
+                elif not r1 and r2:
+                    payload.setdefault("data", {})["results"] = r2
             except Exception:
                 pass
         self._cache_detail_paths(payload)

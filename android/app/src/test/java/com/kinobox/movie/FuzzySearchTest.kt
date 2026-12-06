@@ -57,4 +57,37 @@ class FuzzySearchTest {
         assertTrue(res.take(2).any { it.subjectId == "21" })
         assertTrue(res.take(2).any { it.subjectId == "22" })
     }
+
+    @Test
+    fun extraFillerWords_andUnicodeDiacritics_stillMatch() {
+        val items = listOf(
+            SubjectItem(subjectId = "30", title = "Hanu Man", coverUrl = "", releaseYear = "2024"),
+            SubjectItem(subjectId = "31", title = "Amélie", coverUrl = "", releaseYear = "2001"),
+            SubjectItem(subjectId = "32", title = "Wrong Man", coverUrl = "", releaseYear = "2022")
+        )
+        val hanuman = FuzzySearch.filterAndRank(items, "hanu man 2024 movie")
+        assertEquals("Hanu Man", hanuman.firstOrNull()?.title)
+
+        val amelie = FuzzySearch.filterAndRank(items, "amelie")
+        assertEquals("Amélie", amelie.firstOrNull()?.title)
+    }
+
+    @Test
+    fun rankSearchCatalog_hidesUnplayableWhenPlayableExists_andPushesRelatedToBottom() {
+        val mixed = listOf(
+            SubjectItem(subjectId = "40", title = "Blue Box", coverUrl = "", releaseYear = "2026", hasResource = false),
+            SubjectItem(subjectId = "41", title = "Blue Box [CAM]", coverUrl = "", releaseYear = "2024", hasResource = true),
+            SubjectItem(subjectId = "42", title = "Blue Box S1-S2", coverUrl = "", releaseYear = "2024", hasResource = true),
+            SubjectItem(subjectId = "43", title = "Lunch Box", coverUrl = "", releaseYear = "2004", hasResource = true, isRelatedSuggestion = true)
+        )
+        val ranked = FuzzySearch.rankSearchCatalog(mixed, "blue box")
+        assertTrue(ranked.none { it.subjectId == "40" })
+        assertEquals("Blue Box S1-S2", ranked.first().title)
+        assertEquals("Lunch Box", ranked.last().title)
+
+        val unplayableOnly = listOf(
+            SubjectItem(subjectId = "50", title = "Blue Box", coverUrl = "", releaseYear = "2026", hasResource = false)
+        )
+        assertEquals(listOf("50"), FuzzySearch.rankSearchCatalog(unplayableOnly, "blue box").map { it.subjectId })
+    }
 }

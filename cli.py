@@ -214,10 +214,10 @@ def _extract_detail_path(obj: Dict[str, Any]) -> str:
     return ""
 
 
-def _extract_search_items(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _extract_search_items(payload: Dict[str, Any], query: str = "") -> List[Dict[str, Any]]:
     try:
         from wrapper.moviebox_wrapper.translate import normalize_search
-        raw_res = normalize_search(payload).get("results", [])
+        raw_res = normalize_search(payload, query=query).get("results", [])
         out: List[Dict[str, Any]] = []
         for it in raw_res:
             if _is_safe_cinema_subject(it):
@@ -480,7 +480,7 @@ def _pick_title(client: MovieBoxClient, query: Optional[str]) -> Optional[Dict[s
         return None
 
     payload = client.search(query)
-    results = _extract_search_items(payload)
+    results = _extract_search_items(payload, query=query)
     if not results:
         print(f"{C_RED}No results found for '{query}'.{C_RESET}")
         return None
@@ -537,7 +537,7 @@ def cmd_search(client: MovieBoxClient, query: Optional[str]) -> int:
             return 1
     if not query:
         return 1
-    results = _extract_search_items(client.search(query))
+    results = _extract_search_items(client.search(query), query=query)
     if not results:
         print(f"{C_RED}No results found for '{query}'.{C_RESET}")
         return 1

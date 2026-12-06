@@ -91,19 +91,22 @@ fun SearchScreen(
 
     val suggestions by repository.suggestions.collectAsState()
     val homeFeed by repository.homeFeed.collectAsState()
+    val searchCatalog by repository.searchCatalog.collectAsState()
     val focusManager = LocalFocusManager.current
 
-    val recommendedPool = remember(suggestions, homeFeed, selectedFilter) {
-        val base = if (suggestions.isNotEmpty()) {
-            suggestions
-        } else {
-            homeFeed?.sections?.flatMap { it.items }?.distinctBy { it.subjectId }.orEmpty()
-        }
-        when (selectedFilter) {
+    val recommendedPool = remember(searchCatalog, suggestions, homeFeed, selectedFilter) {
+        val base = buildList {
+            addAll(searchCatalog)
+            addAll(suggestions)
+            homeFeed?.sections?.forEach { addAll(it.items) }
+        }.distinctBy { it.subjectId }
+        val filtered = when (selectedFilter) {
             1 -> base.filter { !it.isSeries }
             2 -> base.filter { it.isSeries }
             else -> base
         }
+        val hasPlayable = filtered.any { it.hasResource }
+        if (hasPlayable) filtered.filter { it.hasResource } else filtered
     }
 
     LaunchedEffect(Unit) {
@@ -127,9 +130,11 @@ fun SearchScreen(
         delay(240L)
         try {
             val remote = api.search(keyword = trimmed, subjectType = selectedFilter)
+            repository.indexSubjects(remote)
             val merged = (remote + instantFuzzy).distinctBy { it.subjectId }
-            results = merged
-            if (merged.isEmpty()) {
+            val ranked = FuzzySearch.rankSearchCatalog(merged, trimmed)
+            results = ranked
+            if (ranked.isEmpty()) {
                 searchError = null
             }
         } catch (e: KinoException) {

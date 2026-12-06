@@ -198,3 +198,40 @@ def test_rejects_short_decoy_and_non_media_harvester_urls():
     }
     assert normalize_streams(payload) == []
 
+
+def test_normalize_search_ranks_playable_hd_above_related_and_hides_unplayable_when_playable_exists():
+    payload = {
+        "data": {
+            "results": [
+                {
+                    "topicType": "SUBJECT",
+                    "subjects": [
+                        {"subjectId": "1", "subjectType": 1, "title": "Blue Box", "releaseDate": "2026-01-01", "hasResource": False},
+                        {"subjectId": "2", "subjectType": 2, "title": "Blue Box [CAM]", "releaseDate": "2024-10-03", "hasResource": True},
+                        {"subjectId": "3", "subjectType": 2, "title": "Blue Box S1-S2", "releaseDate": "2024-10-03", "hasResource": True},
+                        {"subjectId": "4", "subjectType": 1, "title": "Lunch Box", "countryName": "Also Watched • 42K", "hasResource": True},
+                    ],
+                }
+            ]
+        }
+    }
+    norm = normalize_search(payload, query="blue box")
+    ids = [r["id"] for r in norm["results"]]
+    assert "1" not in ids
+    assert ids[0] == "3"
+    assert ids[-1] == "4"
+
+    unplayable_only = {
+        "data": {
+            "results": [
+                {
+                    "topicType": "SUBJECT",
+                    "subjects": [
+                        {"subjectId": "9", "subjectType": 1, "title": "Blue Box", "hasResource": False}
+                    ],
+                }
+            ]
+        }
+    }
+    assert [r["id"] for r in normalize_search(unplayable_only, query="blue box")["results"]] == ["9"]
+

@@ -83,11 +83,14 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.session.MediaSession
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
@@ -174,8 +177,30 @@ fun PlayerScreen(
     var showSettingsSheet by remember { mutableStateOf(false) }
 
     val exoPlayer = remember {
-        ExoPlayer.Builder(context).build().apply {
-            playWhenReady = true
+        val audioAttributes = AudioAttributes.Builder()
+            .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+            .setUsage(C.USAGE_MEDIA)
+            .build()
+        ExoPlayer.Builder(context)
+            .setAudioAttributes(audioAttributes, true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+            .apply {
+                playWhenReady = true
+            }
+    }
+    val mediaSession = remember(exoPlayer) {
+        MediaSession.Builder(context, exoPlayer).build()
+    }
+    val keepAwake = (isPlaying || isBuffering) && errorMsg == null
+
+    LaunchedEffect(keepAwake, activity) {
+        if (activity != null) {
+            if (keepAwake) {
+                activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            } else {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            }
         }
     }
 
@@ -189,6 +214,7 @@ fun PlayerScreen(
         }
         onDispose {
             if (activity != null) {
+                activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 val lp = activity.window.attributes
                 lp.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
                 activity.window.attributes = lp
@@ -253,6 +279,22 @@ fun PlayerScreen(
         }
     }
 
+    fun buildMediaItem(uri: Uri): MediaItem {
+        val displayTitle = if (season > 0 && episode > 0) "$title • S${season}E${episode}" else title
+        val meta = MediaMetadata.Builder()
+            .setTitle(displayTitle)
+            .apply {
+                if (coverUrl.isNotBlank()) {
+                    setArtworkUri(Uri.parse(coverUrl))
+                }
+            }
+            .build()
+        return MediaItem.Builder()
+            .setUri(uri)
+            .setMediaMetadata(meta)
+            .build()
+    }
+
     fun loadOnlineStream(source: StreamSource, seekPositionMs: Long) {
         streamUrl = source.url
         selectedStream = source
@@ -271,7 +313,7 @@ fun PlayerScreen(
             .setDefaultRequestProperties(headers)
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val mediaSource = DefaultMediaSourceFactory(dataSourceFactory)
-            .createMediaSource(MediaItem.fromUri(source.url))
+            .createMediaSource(buildMediaItem(Uri.parse(source.url)))
         exoPlayer.setMediaSource(mediaSource)
         exoPlayer.prepare()
         if (seekPositionMs > 0L) {
@@ -297,7 +339,7 @@ fun PlayerScreen(
         if (offlineFile != null) {
             val fileUri = Uri.fromFile(offlineFile)
             streamUrl = fileUri.toString()
-            exoPlayer.setMediaItem(MediaItem.fromUri(fileUri))
+            exoPlayer.setMediaItem(buildMediaItem(fileUri))
             exoPlayer.prepare()
             if (resumeMs > 0L) {
                 exoPlayer.seekTo(resumeMs)
@@ -410,6 +452,7 @@ fun PlayerScreen(
             val dur = exoPlayer.duration.coerceAtLeast(0L)
             persistProgress(pos, dur)
             exoPlayer.removeListener(listener)
+            mediaSession.release()
             exoPlayer.release()
         }
     }
@@ -453,6 +496,7 @@ fun PlayerScreen(
                 PlayerView(ctx).apply {
                     player = exoPlayer
                     useController = false
+                    this.keepScreenOn = keepAwake
                     this.resizeMode = resizeMode
                     layoutParams = ViewGroup.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT,
@@ -461,6 +505,9 @@ fun PlayerScreen(
                 }
             },
             update = { view ->
+                if (view.keepScreenOn != keepAwake) {
+                    view.keepScreenOn = keepAwake
+                }
                 if (view.resizeMode != resizeMode) {
                     view.resizeMode = resizeMode
                 }

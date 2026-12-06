@@ -10,7 +10,8 @@ data class SubjectItem(
     val rating: String = "",
     val genre: String = "",
     val description: String = "",
-    val durationMinutes: Int = 0
+    val durationMinutes: Int = 0,
+    val detailPath: String = ""
 ) {
     val isSeries: Boolean get() = subjectType == 2 || subjectType == 7
 }

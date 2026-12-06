@@ -164,29 +164,69 @@ def fzf_multi_select(
 # Payload helpers (uses wrapper.moviebox_wrapper.translate when available)
 # -----------------------------------------------------------------------------
 def _is_safe_cinema_subject(obj: Dict[str, Any]) -> bool:
+    try:
+        from wrapper.moviebox_wrapper.translate import _is_safe_cinema_subject as wrapper_safe
+        return wrapper_safe(obj)
+    except Exception:
+        pass
     import re
     stype = obj.get("subjectType") or obj.get("type")
     if stype in (5, 6, 7, 9):
         return False
+    extra = obj.get("extra") if isinstance(obj.get("extra"), dict) else {}
+    restrict_kid = obj.get("restrictKid") if obj.get("restrictKid") is not None else extra.get("restrictKid")
+    if restrict_kid in (1, "1", True):
+        return False
     if obj.get("isAdult") == 1 or obj.get("adult") is True:
         return False
     title = str(obj.get("title") or obj.get("name") or "")
-    genre = str(obj.get("genre") or (obj.get("extra") or {}).get("genre") or "")
-    corner = str(obj.get("corner") or (obj.get("extra") or {}).get("corner") or "")
+    genre = str(obj.get("genre") or extra.get("genre") or "")
+    corner = str(obj.get("corner") or extra.get("corner") or "")
     desc = str(obj.get("description") or obj.get("desc") or "")
     meta = f"{title} {genre} {corner}".lower()
-    if any(k in meta or k in desc.lower() for k in ("erotic", "aiadult", "18+", "hentai", "porn", "nsfw", "onlyfans", "softcore")):
+    desc_l = desc.lower()
+    bad_sub = (
+        "erotic", "aiadult", "18+", "hentai", "porn", "nsfw", "onlyfans", "softcore",
+        "creampie", "bareback", "pegging", "femdom", "futa", "nudist",
+        "brazzers", "pornhub", "xvideos", "xnxx",
+        "سكس", "نيك", "محارم", "طيز", "ميلف", "母狗", "调教", "无码",
+    )
+    if any(k in meta or k in desc_l for k in bad_sub):
         return False
-    if re.search(r"\b(sex|xxx|xx|nude|ecchi|uncensored|adult)\b", meta):
+    if re.search(
+        r"\b(sex|xxx|xx|nude|ecchi|uncensored|adult|erotic|milf|anal|orgy|"
+        r"sluts?|pussy|cock|dick|fuck(?:ed|ing)?|bbc)\b",
+        f"{meta} {desc_l}",
+        re.IGNORECASE,
+    ):
         return False
     return True
+
+
+def _extract_detail_path(obj: Dict[str, Any]) -> str:
+    dp = str(obj.get("detailPath") or "").strip()
+    if dp:
+        return dp
+    extra = obj.get("extra") if isinstance(obj.get("extra"), dict) else {}
+    durl = str(obj.get("detailUrl") or extra.get("detailUrl") or extra.get("detailPath") or "")
+    if "/detail/" in durl:
+        return durl.split("/detail/", 1)[1].split("?", 1)[0].strip("/")
+    return ""
 
 
 def _extract_search_items(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     try:
         from wrapper.moviebox_wrapper.translate import normalize_search
         raw_res = normalize_search(payload).get("results", [])
-        return [it for it in raw_res if _is_safe_cinema_subject(it)]
+        out: List[Dict[str, Any]] = []
+        for it in raw_res:
+            if _is_safe_cinema_subject(it):
+                item = dict(it)
+                dp = _extract_detail_path(item)
+                if dp:
+                    item["detailPath"] = dp
+                out.append(item)
+        return out
     except Exception:
         pass
 
@@ -206,14 +246,25 @@ def _extract_search_items(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
                         "year": str(s.get("releaseDate") or s.get("year") or "")[:4] or None,
                         "type": s.get("subjectType"),
                         "rating": s.get("imdbRatingValue") or s.get("imdbRate") or s.get("score"),
+                        "detailPath": _extract_detail_path(s),
                     })
     return items
+
+
+def _sort_streams_desc(streams: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    def _res_val(st: Dict[str, Any]) -> int:
+        raw = str(st.get("max_resolution") or "").rstrip("pP")
+        return int(raw) if raw.isdigit() else 0
+
+    return sorted(streams, key=_res_val, reverse=True)
 
 
 def _extract_streams(play_payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     try:
         from wrapper.moviebox_wrapper.translate import normalize_streams
-        return normalize_streams(play_payload)
+        out = normalize_streams(play_payload)
+        if out:
+            return _sort_streams_desc(out)
     except Exception:
         pass
 
@@ -221,17 +272,23 @@ def _extract_streams(play_payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     raw_streams = data.get("streams", []) if isinstance(data, dict) else []
     out: List[Dict[str, Any]] = []
     for s in raw_streams:
-        if isinstance(s, dict) and s.get("url"):
-            res_str = str(s.get("resolutions") or "")
-            nums = [int(r.strip()) for r in res_str.split(",") if r.strip().isdigit()]
-            max_res = f"{max(nums)}p" if nums else None
-            out.append({
-                "url": s["url"],
-                "kind": str(s.get("format") or "mp4").lower(),
-                "max_resolution": max_res,
-                "cookie": s.get("signCookie"),
-            })
-    return out
+        if not isinstance(s, dict) or not s.get("url"):
+            continue
+        url = str(s["url"])
+        low = url.lower()
+        has_cookie = bool(s.get("signCookie"))
+        if not has_cookie and any(p in low for p in ("80da52722ee7de7a4303290af6783424", "b164fbfb4347792950bdfbfb563d39d9", "/other/", "macdn.aoneroom.com")):
+            continue
+        res_str = str(s.get("resolutions") or "")
+        nums = [int(r.strip()) for r in res_str.split(",") if r.strip().isdigit()]
+        max_res = f"{max(nums)}p" if nums else None
+        out.append({
+            "url": url,
+            "kind": str(s.get("format") or "mp4").lower(),
+            "max_resolution": max_res,
+            "cookie": s.get("signCookie"),
+        })
+    return _sort_streams_desc(out)
 
 
 def _extract_seasons(season_payload: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -303,13 +360,20 @@ def launch_player(
         cmd = [
             "mpv",
             f"--force-media-title={title}",
+            "--referrer=https://officialmoviebox.com/",
             f"--user-agent={DEFAULT_USER_AGENT}",
         ]
         if cookie:
             cmd.append(f"--http-header-fields=Cookie: {cookie}")
         cmd.append(url)
     elif player == "vlc":
-        cmd = ["vlc", f"--meta-title={title}", f":http-user-agent={DEFAULT_USER_AGENT}", url]
+        cmd = [
+            "vlc",
+            f"--meta-title={title}",
+            "--http-referrer=https://officialmoviebox.com/",
+            f":http-user-agent={DEFAULT_USER_AGENT}",
+            url,
+        ]
     else:
         cmd = [player, url]
 
@@ -388,7 +452,7 @@ def run_batch_download(
                 dest,
                 kind=chosen.get("kind"),
                 cookie=chosen.get("cookie"),
-                referer=f"{client.base_url}/",
+                referer="https://officialmoviebox.com/",
             )
             print(f"{C_GREEN}✓ Saved: {dest}{C_RESET}")
             success_count += 1
@@ -518,10 +582,12 @@ def cmd_watch(
             return 1
         chosen_ep = episodes[idx]
 
+    dp = item.get("detailPath") or ""
     play_payload = client.get_play_info(
         item["id"],
         season=chosen_ep["season"],
         episode=chosen_ep["episode"],
+        detail_path=dp,
     )
     streams = _extract_streams(play_payload)
     if not streams:
@@ -543,6 +609,7 @@ def cmd_watch(
         "year": item.get("year"),
         "season": chosen_ep["season"],
         "episode": chosen_ep["episode"],
+        "detail_path": dp,
     })
     display_title = f"{item.get('title')} S{chosen_ep['season']:02d}E{chosen_ep['episode']:02d}"
     return launch_player(
@@ -611,7 +678,14 @@ def cmd_continue(client: MovieBoxClient, player: Optional[str] = None) -> int:
     ep = int(hist.get("episode", 0))
     title = hist.get("title") or "Screenplay"
     print(f"{C_CYAN}Resuming {title} (S{se:02d}E{ep:02d})...{C_RESET}")
-    streams = _extract_streams(client.get_play_info(hist["subject_id"], season=se, episode=ep))
+    streams = _extract_streams(
+        client.get_play_info(
+            hist["subject_id"],
+            season=se,
+            episode=ep,
+            detail_path=hist.get("detail_path") or "",
+        )
+    )
     if not streams:
         print(f"{C_RED}No streams available to resume.{C_RESET}")
         return 1

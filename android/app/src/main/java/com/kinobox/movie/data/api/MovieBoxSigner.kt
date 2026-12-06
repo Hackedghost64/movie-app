@@ -13,8 +13,9 @@ object MovieBoxConstants {
     const val GATEWAY_SECRET_ONLINE = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O"
     const val DEFAULT_API_HOST = "https://api6.aoneroom.com"
     const val APP_PACKAGE = "com.community.oneroom"
-    const val APP_VERSION = "4.0.03.0922.03"
-    const val APP_VERSION_CODE = 50020131
+    const val APP_VERSION = "4.0.04.1127.03"
+    const val APP_VERSION_CODE = 50020139
+    const val H5_BASE_URL = "https://officialmoviebox.com"
     val USER_AGENT = "MovieBox/$APP_VERSION (Android 14; Pixel 8 Pro)"
 }
 

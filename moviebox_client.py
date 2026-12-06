@@ -21,8 +21,8 @@ logger = logging.getLogger(__name__)
 GATEWAY_SECRET_ONLINE = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O"
 DEFAULT_API_HOST = "https://api6.aoneroom.com"
 APP_PACKAGE = "com.community.oneroom"
-APP_VERSION = "4.0.03.0922.03"
-APP_VERSION_CODE = 50020131
+APP_VERSION = "4.0.04.1127.03"
+APP_VERSION_CODE = 50020139
 
 
 def generate_device_id() -> str:
@@ -144,6 +144,70 @@ class MovieBoxClient:
         self.session = requests.Session()
         self.user_token: Optional[str] = None
         self.user_id: Optional[str] = None
+        self._detail_path_cache: Dict[str, str] = {}
+        self._h5_client: Any = None
+
+    def _get_h5_client(self):
+        if self._h5_client is None:
+            import os
+            import sys
+            repo_wrapper = os.path.join(os.path.dirname(os.path.realpath(__file__)), "wrapper")
+            if os.path.isdir(repo_wrapper) and repo_wrapper not in sys.path:
+                sys.path.insert(0, repo_wrapper)
+            from moviebox_wrapper.upstream.h5_play import H5PlayClient
+            self._h5_client = H5PlayClient()
+        return self._h5_client
+
+    @staticmethod
+    def _extract_detail_path_from_obj(obj: Any) -> str:
+        if not isinstance(obj, dict):
+            return ""
+        dp = str(obj.get("detailPath") or "").strip()
+        if dp:
+            return dp
+        durl = str(obj.get("detailUrl") or "")
+        if "/detail/" in durl:
+            return durl.split("/detail/", 1)[1].split("?", 1)[0].strip("/")
+        return ""
+
+    def _cache_detail_paths(self, payload: Any) -> None:
+        if not isinstance(payload, dict):
+            return
+        data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+        for container_key in ("results", "items", "subjects"):
+            arr = data.get(container_key)
+            if not isinstance(arr, list):
+                continue
+            for entry in arr:
+                if not isinstance(entry, dict):
+                    continue
+                subs = entry.get("subjects") if isinstance(entry.get("subjects"), list) else [entry]
+                for s in subs:
+                    if isinstance(s, dict):
+                        sid = str(s.get("subjectId") or s.get("id") or "")
+                        dp = self._extract_detail_path_from_obj(s)
+                        if sid and dp:
+                            self._detail_path_cache[sid] = dp
+        subj = data.get("subject") if isinstance(data.get("subject"), dict) else data
+        sid = str(subj.get("subjectId") or subj.get("id") or "")
+        dp = self._extract_detail_path_from_obj(subj)
+        if sid and dp:
+            self._detail_path_cache[sid] = dp
+
+    @staticmethod
+    def _is_decoy_stream(st: Dict[str, Any]) -> bool:
+        url = str(st.get("url") or "").lower()
+        if not url:
+            return True
+        if any(p in url for p in ("80da52722ee7de7a4303290af6783424", "b164fbfb4347792950bdfbfb563d39d9", "/other/", "macdn.aoneroom.com")):
+            return not bool(st.get("signCookie"))
+        if "aoneroom.com" in url and ".mp4" in url:
+            try:
+                if 0 < int(st.get("duration") or 0) <= 35 and 0 < int(st.get("size") or 0) <= 2_500_000:
+                    return not bool(st.get("signCookie"))
+            except (TypeError, ValueError):
+                pass
+        return False
 
     def _bootstrap_session(self) -> None:
         """Bootstraps anonymous session token via visitor-login, falling back to search-suggest."""
@@ -302,6 +366,7 @@ class MovieBoxClient:
                     r1[0]["subjects"] = s1
             except Exception:
                 pass
+        self._cache_detail_paths(payload)
         return payload
 
     def get_subject_detail(self, subject_id: str) -> Dict[str, Any]:
@@ -309,7 +374,9 @@ class MovieBoxClient:
         path = "/wefeed-mobile-bff/subject-api/get"
         params = {"subjectId": subject_id}
         resp = self._request("GET", path, params=params)
-        return resp.json()
+        payload = resp.json()
+        self._cache_detail_paths(payload)
+        return payload
 
     def get_season_info(self, subject_id: str) -> Dict[str, Any]:
         """Fetch season & episode metadata for series."""
@@ -318,10 +385,39 @@ class MovieBoxClient:
         resp = self._request("GET", path, params=params)
         return resp.json()
 
-    def get_play_info(self, subject_id: str, season: int = 1, episode: int = 1) -> Dict[str, Any]:
-        """Fetch video stream URL & subtitle tracks."""
+    def get_play_info(
+        self,
+        subject_id: str,
+        season: int = 1,
+        episode: int = 1,
+        detail_path: str = "",
+    ) -> Dict[str, Any]:
+        """Fetch genuine playable streams via H5 encrypted play/v2 (with mobile fallback)."""
+        sid = str(subject_id)
+        dp = (detail_path or "").strip() or self._detail_path_cache.get(sid, "")
+        if not dp:
+            try:
+                self.get_subject_detail(sid)
+                dp = self._detail_path_cache.get(sid, "")
+            except Exception as exc:
+                logger.debug("Detail lookup for detailPath failed: %s", exc)
+
+        if dp:
+            try:
+                h5_data = self._get_h5_client().get_play_v2(
+                    sid, season=season, episode=episode, detail_path=dp
+                )
+                h5_streams = [
+                    s for s in (h5_data.get("streams") or [])
+                    if isinstance(s, dict) and not self._is_decoy_stream(s)
+                ]
+                if h5_streams:
+                    return {"code": 0, "message": "ok", "data": h5_data}
+            except Exception as exc:
+                logger.debug("H5 play/v2 failed for %s: %s", sid, exc)
+
         path = "/wefeed-mobile-bff/subject-api/play-info"
-        params = {"subjectId": subject_id, "se": season, "ep": episode}
+        params = {"subjectId": sid, "se": season, "ep": episode}
         resp = self._request("GET", path, params=params)
         return resp.json()
 

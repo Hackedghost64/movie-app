@@ -48,7 +48,7 @@ def _validate_target(url: str) -> None:
 
 
 def _build_headers(request: Request, cookie: Optional[str]) -> dict[str, str]:
-    headers: dict[str, str] = {}
+    headers: dict[str, str] = {"Referer": "https://officialmoviebox.com/"}
     rng = request.headers.get("range")
     if rng:
         headers["Range"] = rng

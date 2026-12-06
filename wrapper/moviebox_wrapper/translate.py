@@ -95,23 +95,43 @@ def find_lists(data: Any) -> List[List[Dict[str, Any]]]:
     return found
 
 
+_ADULT_SUBSTRINGS = (
+    "erotic", "aiadult", "18+", "hentai", "porn", "nsfw", "onlyfans", "softcore",
+    "creampie", "bareback", "pegging", "femdom", "futa", "nudist",
+    "brazzers", "pornhub", "xvideos", "xnxx",
+    "سكس", "نيك", "محارم", "طيز", "ميلف", "母狗", "调教", "无码",
+)
+_ADULT_WORD_RE = re.compile(
+    r"\b(sex|xxx|xx|nude|ecchi|uncensored|adult|erotic|milf|anal|orgy|"
+    r"sluts?|pussy|cock|dick|fuck(?:ed|ing)?|bbc)\b",
+    re.IGNORECASE,
+)
+
+
 def _is_safe_cinema_subject(subj: Dict[str, Any]) -> bool:
     if not isinstance(subj, dict):
         return False
     stype = subj.get("subjectType") or subj.get("type")
     if stype in (5, 6, 7, 9):
         return False
+    extra = subj.get("extra") if isinstance(subj.get("extra"), dict) else {}
+    restrict_kid = subj.get("restrictKid") if subj.get("restrictKid") is not None else extra.get("restrictKid")
+    if restrict_kid in (1, "1", True):
+        return False
     if subj.get("isAdult") == 1 or subj.get("adult") is True:
         return False
-    extra = subj.get("extra") if isinstance(subj.get("extra"), dict) else {}
+    restrict_level = str(subj.get("restrictLevel") or extra.get("restrictLevel") or "").lower()
+    if any(tok in restrict_level for tok in ("18", "adult", "nsfw", "r18")):
+        return False
     title = str(subj.get("title") or subj.get("name") or "")
     genre = str(subj.get("genre") or extra.get("genre") or "")
     corner = str(subj.get("corner") or extra.get("corner") or "")
     desc = str(subj.get("description") or subj.get("desc") or "")
     meta = f"{title} {genre} {corner}".lower()
-    if any(k in meta or k in desc.lower() for k in ("erotic", "aiadult", "18+", "hentai", "porn", "nsfw", "onlyfans", "softcore")):
+    desc_l = desc.lower()
+    if any(k in meta or k in desc_l for k in _ADULT_SUBSTRINGS):
         return False
-    if re.search(r"\b(sex|xxx|xx|nude|ecchi|uncensored|adult)\b", meta):
+    if _ADULT_WORD_RE.search(meta) or _ADULT_WORD_RE.search(desc_l):
         return False
     return True
 
@@ -247,18 +267,33 @@ DECOY_URL_PATTERNS = (
     "b164fbfb4347792950bdfbfb563d39d9",
     "80da52722ee7de7a4303290af6783424",
     "/other/",
-    "macdn.aoneroom.com/other/",
+    "macdn.aoneroom.com",
+    "/upgrade/",
+    "/notice/",
+    "ailok.pe/info/",
 )
 
 DECOY_REGEX = re.compile(r"/other/(\d{4}/\d{2}/\d{2}/|.*\.mp4)", re.IGNORECASE)
 
 
-def is_decoy_url(url: str | None) -> bool:
+def is_decoy_url(
+    url: str | None, *, duration: Any = None, size: Any = None
+) -> bool:
     """Detect upstream honeypot / decoy update announcement video URLs."""
     if not url:
         return False
     u = str(url).lower()
-    return any(pat in u for pat in DECOY_URL_PATTERNS) or bool(DECOY_REGEX.search(u))
+    if any(pat in u for pat in DECOY_URL_PATTERNS) or bool(DECOY_REGEX.search(u)):
+        return True
+    if "aoneroom.com" in u and ".mp4" in u:
+        try:
+            dur = int(duration or 0)
+            sz = int(size or 0)
+            if 0 < dur <= 35 and 0 < sz <= 2_500_000:
+                return True
+        except (TypeError, ValueError):
+            pass
+    return False
 
 
 _RESOURCE_REGEX = re.compile(r'"Resource"\s*:\s*"([^"]+)"')
@@ -372,7 +407,7 @@ def _resolve_stream_source(
     raw_url = s.get("url")
     cookie = _clean_cookie(s.get("signCookie"))
     real_url, deduced_kind = extract_stream_from_cookie(cookie)
-    is_decoy = is_decoy_url(raw_url)
+    is_decoy = is_decoy_url(raw_url, duration=s.get("duration"), size=s.get("size"))
 
     if real_url and (is_decoy or not raw_url):
         return real_url, (deduced_kind or "hls"), True, cookie
@@ -416,7 +451,7 @@ def _normalize_raw_streams(raw_streams: list[Any]) -> list[Dict[str, Any]]:
         url, kind, bypassed, cookie = _resolve_stream_source(s)
         if not url or url in seen:
             continue
-        if is_decoy_url(s.get("url")) and not bypassed:
+        if is_decoy_url(s.get("url"), duration=s.get("duration"), size=s.get("size")) and not bypassed:
             continue
         seen.add(url)
         out.append(_build_stream_entry(s, url, kind, bypassed, cookie))
@@ -489,7 +524,7 @@ def _build_harvest_stream_entry(h: Dict[str, str], payload: Any) -> Dict[str, An
 
 def _harvest_fallback_streams(payload: Any) -> list[Dict[str, Any]]:
     out: list[Dict[str, Any]] = []
-    for h in harvest_urls(payload, require_media_ext=False):
+    for h in harvest_urls(payload, require_media_ext=True):
         if not is_decoy_url(h["url"]):
             out.append(_build_harvest_stream_entry(h, payload))
     return out
@@ -550,7 +585,7 @@ def normalize_subtitles(captions_payload: Any) -> List[Dict[str, Any]]:
     subs: list[Dict[str, Any]] = []
     for lst in find_lists(payload):
         for item in lst:
-            lang = _first(item, ["language", "lang", "languageName", "name"])
+            lang = _first(item, ["lanName", "language", "lang", "languageName", "name", "lan"])
             url = _first(item, ["url", "fileUrl", "subtitleUrl", "path"])
             if url and not url.endswith((".mp4", ".m3u8", ".mpd", ".ts")):
                 subs.append({"language": lang, "url": url})

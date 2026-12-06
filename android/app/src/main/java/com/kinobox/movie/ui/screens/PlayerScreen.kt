@@ -257,7 +257,10 @@ fun PlayerScreen(
         streamUrl = source.url
         selectedStream = source
         resolutionLabel = source.resolution.ifBlank { "AUTO" }
-        val headers = mutableMapOf("User-Agent" to MovieBoxConstants.USER_AGENT)
+        val headers = mutableMapOf(
+            "User-Agent" to MovieBoxConstants.USER_AGENT,
+            "Referer" to "${MovieBoxConstants.H5_BASE_URL}/"
+        )
         if (!source.cookie.isNullOrBlank()) {
             headers["Cookie"] = source.cookie
         }

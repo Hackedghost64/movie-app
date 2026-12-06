@@ -162,3 +162,39 @@ def test_is_decoy_url_robust_patterns():
     assert not is_decoy_url("https://sbcdn5.hakunaymatata.com/hls/movie-1-1-1080/local.m3u8")
     assert not is_decoy_url("https://bcdn.hakunaymatata.com/resource/h265/c77c41cd.mp4?sign=123")
 
+
+def test_adult_and_shorttv_subjects_filtered_preserving_cinema():
+    payload = {
+        "data": {
+            "results": [
+                {
+                    "topicType": "SUBJECT",
+                    "subjects": [
+                        {"subjectId": "1", "subjectType": 2, "title": "Blue Box [Hindi] S1-S2", "genre": "Anime, Comedy, Romance", "restrictKid": 0},
+                        {"subjectId": "2", "subjectType": 2, "title": "Jujutsu Kaisen", "genre": "Anime, Action", "contentRating": "TV-MA", "restrictKid": 0},
+                        {"subjectId": "3", "subjectType": 7, "title": "Classmate XX's Mom", "genre": "AiAdult", "restrictKid": 0},
+                        {"subjectId": "4", "subjectType": 2, "title": "Sotsugyou XX densha", "genre": "Anime", "restrictKid": 1},
+                        {"subjectId": "5", "subjectType": 1, "title": "دعم أمي - سكس محارم", "genre": "Adult", "restrictKid": 0},
+                    ],
+                }
+            ]
+        }
+    }
+    norm = normalize_search(payload)
+    ids = [r["id"] for r in norm["results"]]
+    assert ids == ["1", "2"]
+
+
+def test_rejects_short_decoy_and_non_media_harvester_urls():
+    from moviebox_wrapper.translate import is_decoy_url
+    assert is_decoy_url("https://macdn.aoneroom.com/other/2026/10/10/80da52722ee7de7a4303290af6783424.mp4")
+    assert is_decoy_url("https://cdn.aoneroom.com/clip.mp4", duration=23, size=824720)
+    payload = {
+        "streams": [
+            {"format": "MP4", "url": "https://macdn.aoneroom.com/other/2026/10/10/80da52722ee7de7a4303290af6783424.mp4", "duration": 23, "size": "824720", "signCookie": ""}
+        ],
+        "detailUrl": "https://movie-box.co/detail/blue-box-hindi-0enb9E1woE2",
+        "cover": {"url": "https://pbcdn.aoneroom.com/poster.jpg"},
+    }
+    assert normalize_streams(payload) == []
+

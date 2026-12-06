@@ -19,6 +19,7 @@ import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.nio.charset.StandardCharsets
 import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 class MovieBoxApi(
@@ -31,6 +32,8 @@ class MovieBoxApi(
 ) {
     private val deviceId: String = MovieBoxSigner.generateDeviceId()
     private val apiHostParam: String = baseUrl.removePrefix("https://").removePrefix("http://").trimEnd('/')
+    private val detailPathCache = ConcurrentHashMap<String, String>()
+    private val h5Play = H5PlayClient(client)
 
     @Volatile
     var userToken: String? = null
@@ -369,9 +372,65 @@ class MovieBoxApi(
         }
     }
 
+    private fun resolveDetailPath(subjectId: String): String {
+        detailPathCache[subjectId]?.takeIf { it.isNotBlank() }?.let { return it }
+        runCatching {
+            val json = executeRequest(
+                method = "GET",
+                path = "/wefeed-mobile-bff/subject-api/get",
+                params = mapOf("subjectId" to subjectId)
+            )
+            val data = json.optJSONObject("data") ?: json
+            val subjectObj = data.optJSONObject("subject") ?: data
+            parseSubject(subjectObj)
+        }
+        return detailPathCache[subjectId].orEmpty()
+    }
+
+    private fun parseSubtitleTracks(arr: JSONArray?): List<SubtitleTrack> {
+        if (arr == null || arr.length() == 0) return emptyList()
+        val subs = mutableListOf<SubtitleTrack>()
+        for (i in 0 until arr.length()) {
+            val sub = arr.optJSONObject(i) ?: continue
+            val url = sub.optString("url")
+            val lang = sub.optString("lanName").ifBlank { sub.optString("language", "English") }
+            if (url.isNotBlank()) {
+                subs.add(SubtitleTrack(language = lang, url = url))
+            }
+        }
+        return subs
+    }
+
+    private fun tryH5PlayInfo(subjectId: String, season: Int, episode: Int, detailPath: String): PlayInfoResult? {
+        if (detailPath.isBlank()) return null
+        val h5Json = runCatching { h5Play.getPlayV2(subjectId, season, episode, detailPath) }.getOrNull() ?: return null
+        var parsed = parsePlayInfo(h5Json)
+        if (parsed.streams.isEmpty()) return null
+
+        if (parsed.subtitles.isEmpty()) {
+            val dlJson = runCatching { h5Play.getDownload(subjectId, season, episode, detailPath) }.getOrNull()
+            val captionsArr = dlJson?.optJSONObject("data")?.optJSONArray("captions")
+            val subs = parseSubtitleTracks(captionsArr)
+            if (subs.isNotEmpty()) {
+                parsed = parsed.copy(subtitles = subs)
+            }
+        }
+        return parsed
+    }
+
     suspend fun getPlayInfo(subjectId: String, season: Int = 1, episode: Int = 1): PlayInfoResult =
         withContext(Dispatchers.IO) {
             var sawDecoy = false
+            val detailPath = resolveDetailPath(subjectId)
+
+            // Primary: H5 encrypted /subject/play/v2 (returns real high-res streams cleanly)
+            tryH5PlayInfo(subjectId, season, episode, detailPath)?.let { return@withContext it }
+            if (season == 0) {
+                val epRetry = if (episode == 0) 1 else episode
+                tryH5PlayInfo(subjectId, 1, epRetry, detailPath)?.let { return@withContext it }
+            }
+
+            // Secondary: mobile /play-info (filtered strictly against update-decoy MP4s)
             val json = executeRequest(
                 method = "GET",
                 path = "/wefeed-mobile-bff/subject-api/play-info",
@@ -754,6 +813,17 @@ class MovieBoxApi(
             }
 
         val durationSec = obj.optInt("durationSeconds", obj.optInt("duration", 0))
+        val rawDetailUrl = obj.optString("detailUrl")
+        val parsedDetailPath = obj.optString("detailPath").ifBlank {
+            if (rawDetailUrl.contains("/detail/")) {
+                rawDetailUrl.substringAfter("/detail/").substringBefore("?").trim('/')
+            } else {
+                ""
+            }
+        }
+        if (parsedDetailPath.isNotBlank()) {
+            detailPathCache[id] = parsedDetailPath
+        }
 
         return SubjectItem(
             subjectId = id,
@@ -765,7 +835,8 @@ class MovieBoxApi(
             rating = rating,
             genre = genre,
             description = description,
-            durationMinutes = durationSec / 60
+            durationMinutes = durationSec / 60,
+            detailPath = parsedDetailPath
         )
     }
 
@@ -777,18 +848,29 @@ class MovieBoxApi(
         corner: String,
         subjectType: Int
     ): Boolean {
-        if (subjectType == 7) return true // Short-TV / vertical drama spam
+        if (subjectType in listOf(5, 6, 7, 9)) return true // Short-TV / non-cinema vertical drama / music spam
+        val restrictKid = obj.opt("restrictKid")
+        if (restrictKid == 1 || restrictKid == true || restrictKid?.toString() == "1") return true
         if (obj.optInt("isAdult", 0) == 1 || obj.optBoolean("adult", false)) return true
+        val restrictLevel = obj.optString("restrictLevel").lowercase()
+        if (listOf("18", "adult", "nsfw", "r18").any { restrictLevel.contains(it) }) return true
 
         val metaText = "$title $genre $corner".lowercase()
         val descText = description.lowercase()
+        val combinedText = "$metaText $descText"
         val explicitSubstrings = listOf(
-            "erotic", "aiadult", "18+", "hentai", "porn", "nsfw", "onlyfans", "softcore"
+            "erotic", "aiadult", "18+", "hentai", "porn", "nsfw", "onlyfans", "softcore",
+            "creampie", "bareback", "pegging", "femdom", "futa", "nudist",
+            "brazzers", "pornhub", "xvideos", "xnxx",
+            "سكس", "نيك", "محارم", "طيز", "ميلف", "母狗", "调教", "无码"
         )
-        if (explicitSubstrings.any { metaText.contains(it) || descText.contains(it) }) return true
+        if (explicitSubstrings.any { combinedText.contains(it) }) return true
 
-        val blockedWordRegex = Regex("\\b(sex|xxx|xx|nude|ecchi|uncensored|adult)\\b")
-        return blockedWordRegex.containsMatchIn(metaText)
+        val blockedWordRegex = Regex(
+            "\\b(sex|xxx|xx|nude|ecchi|uncensored|adult|erotic|milf|anal|orgy|" +
+                "sluts?|pussy|cock|dick|fuck(?:ed|ing)?|bbc)\\b"
+        )
+        return blockedWordRegex.containsMatchIn(combinedText)
     }
 
     private fun parseSeasonInfo(root: JSONObject): List<SeasonInfo> {
@@ -845,7 +927,9 @@ class MovieBoxApi(
             val rawUrl = s.optString("url")
             val signCookie = s.optString("signCookie").takeIf { it.isNotBlank() }
             val cookieTuple = extractRealStreamFromCookie(signCookie)
-            val isDecoy = isDecoyUrl(rawUrl)
+            val durationSec = s.optInt("duration", 0)
+            val sizeBytes = s.optLong("size", 0L)
+            val isDecoy = isDecoyUrl(rawUrl) || isShortDecoyClip(rawUrl, durationSec, sizeBytes)
 
             val effectiveUrl: String
             val effectiveKind: String
@@ -873,22 +957,14 @@ class MovieBoxApi(
                     url = effectiveUrl,
                     format = effectiveKind,
                     resolution = normalizeResolution(firstRes),
-                    sizeBytes = s.optLong("size", 0L),
+                    sizeBytes = sizeBytes,
                     cookie = cleanCookie(signCookie)
                 )
             )
         }
 
-        val subs = mutableListOf<SubtitleTrack>()
-        val subsArr = data.optJSONArray("subtitles") ?: data.optJSONArray("captions") ?: JSONArray()
-        for (i in 0 until subsArr.length()) {
-            val sub = subsArr.optJSONObject(i) ?: continue
-            val url = sub.optString("url")
-            val lang = sub.optString("lanName").ifBlank { sub.optString("language", "English") }
-            if (url.isNotBlank()) {
-                subs.add(SubtitleTrack(language = lang, url = url))
-            }
-        }
+        val subsArr = data.optJSONArray("subtitles") ?: data.optJSONArray("captions")
+        val subs = parseSubtitleTracks(subsArr)
         return PlayInfoResult(streams = sortStreamsByResolution(streams), subtitles = subs)
     }
 
@@ -904,12 +980,14 @@ class MovieBoxApi(
             val link = item.optString("resourceLink")
                 .ifBlank { item.optString("downloadUrl") }
                 .ifBlank { item.optString("url") }
-            if (!isValidMediaUrl(link)) continue
+            val durationSec = item.optInt("duration", 0)
+            val sizeBytes = item.optLong("size", 0L)
+            if (!isValidMediaUrl(link) || isShortDecoyClip(link, durationSec, sizeBytes)) continue
             out.add(
                 DownloadResource(
                     url = link,
                     resolution = normalizeResolution(item.optString("resolution", "720")),
-                    sizeBytes = item.optLong("size", 0L),
+                    sizeBytes = sizeBytes,
                     season = item.optInt("se", season),
                     episode = item.optInt("ep", 0)
                 )
@@ -940,6 +1018,13 @@ class MovieBoxApi(
     }
 
     companion object {
+        fun isShortDecoyClip(url: String?, durationSec: Int, sizeBytes: Long): Boolean {
+            if (url.isNullOrBlank()) return false
+            val u = url.lowercase()
+            return u.contains("aoneroom.com") && u.contains(".mp4") &&
+                durationSec in 1..35 && sizeBytes in 1L..2_500_000L
+        }
+
         fun isDecoyUrl(url: String?): Boolean {
             if (url.isNullOrBlank()) return false
             val u = url.lowercase()

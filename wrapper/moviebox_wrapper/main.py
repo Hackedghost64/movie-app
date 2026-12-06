@@ -18,6 +18,7 @@ from .translate import (is_decoy_url, normalize_downloads, normalize_search,
                         normalize_streams, normalize_subtitles)
 from .upstream.client import UpstreamAuthError, UpstreamClient, UpstreamNetworkError
 from .upstream.endpoints import Endpoints
+from .upstream.h5_play import H5PlayClient, extract_detail_path
 from .upstream.identity import DeviceIdentity
 from .selfheal.detector import StalenessDetector
 from .selfheal.doctor import run as doctor_run
@@ -48,6 +49,7 @@ async def lifespan(app: FastAPI):
     state["detector"] = StalenessDetector(
         threshold=int(cfg.get("selfheal.auth_fail_threshold", 3)))
     state["client"] = build_client()
+    state["h5_play"] = H5PlayClient(timeout=float(cfg.get("upstream_timeout_seconds", 15)))
     state["cache"] = CacheBucket({k: int(v) for k, v in
                                   settings().get("cache_ttl", {}).items()})
     if cfg.get("selfheal.auto_scan_on_start"):
@@ -285,10 +287,55 @@ def _resolve_season_episode(
     return s, e, has_explicit
 
 
+def _h5_client() -> H5PlayClient:
+    cli = state.get("h5_play")
+    if cli is None:
+        cli = H5PlayClient()
+        state["h5_play"] = cli
+    return cli
+
+
+def _resolve_h5_detail_path(subject_id: str) -> str:
+    try:
+        get_ep = Endpoints(state["store"].data["endpoints"]).get("subject_get")
+        get_res = _call(
+            "metadata", f"detail:{subject_id}",
+            lambda: state["client"].request(get_ep, params={"subjectId": subject_id})
+        )
+        return extract_detail_path(get_res)
+    except Exception as exc:
+        log.debug("detail_path lookup failed for %s: %s", subject_id, exc)
+        return ""
+
+
+def _fetch_h5_play_streams(subject_id: str, s: int, e: int, has_explicit: bool) -> list[Dict[str, Any]]:
+    dp = _resolve_h5_detail_path(subject_id)
+    if not dp:
+        return []
+    pairs = [(s, e)] + ([(1, 1)] if not has_explicit and (s, e) == (0, 0) else [])
+    for ps, pe in pairs:
+        try:
+            h5_res = _call(
+                "stream", f"h5play:{subject_id}:{ps}:{pe}",
+                lambda ps=ps, pe=pe: _h5_client().get_play_v2(
+                    subject_id, season=ps, episode=pe, detail_path=dp
+                ),
+            )
+            streams = normalize_streams(h5_res)
+            if streams:
+                return streams
+        except Exception as exc:
+            log.debug("H5 play/v2 fallback failed for %s (%s/%s): %s", subject_id, ps, pe, exc)
+    return []
+
+
 def _fetch_fallback_streams(
-    subject_id: str, ep_def: Any, has_explicit: bool
+    subject_id: str, ep_def: Any, has_explicit: bool, s: int = 0, e: int = 0
 ) -> list[Dict[str, Any]]:
-    streams: list[Dict[str, Any]] = []
+    streams = _fetch_h5_play_streams(subject_id, s, e, has_explicit)
+    if streams:
+        return streams
+
     if not has_explicit:
         try:
             res = _call(
@@ -364,11 +411,12 @@ async def stream(request: Request, subject_id: str,
         return res
     streams = normalize_streams(res.get("data"))
     if not streams:
-        streams = _fetch_fallback_streams(subject_id, ep_def, has_explicit)
+        streams = _fetch_fallback_streams(subject_id, ep_def, has_explicit, s, e)
     if not streams:
         return _err(404, "NO_STREAMS_FOUND",
                     "no URLs found in play-info payload; inspect with ?debug_raw=true")
 
+    streams = sorted(streams, key=lambda st: _res_num(st.get("max_resolution")), reverse=True)
     streams = _filter_streams_by_resolution(streams, resolution)
     chosen = streams[min(index, len(streams) - 1)]
     effective_mode = mode or settings().get("mode", "links")
@@ -502,6 +550,10 @@ def _download_play_info_fallback(
         if not streams and s is None and e is None:
             p_res = state["client"].request(play_ep, params={"subjectId": subject_id, "se": 1, "ep": 1})
             streams = normalize_streams(p_res.get("data"))
+        if not streams:
+            streams = _fetch_h5_play_streams(
+                subject_id, s or 0, e or 0, has_explicit=(s is not None or e is not None)
+            )
         return [
             _convert_stream_to_download_resource(st, s, e)
             for st in streams
@@ -675,7 +727,16 @@ def subtitles(subject_id: str, season: int = 1, episode: int = 1):
                                                   "se": season, "ep": episode})
     except UpstreamAuthError as exc:
         return _err(502, "UPSTREAM_AUTH_REJECTED", str(exc))
-    return {"ok": True, "subtitles": normalize_subtitles(res.get("data")),
+    subs = normalize_subtitles(res.get("data"))
+    if not subs:
+        dp = _resolve_h5_detail_path(subject_id)
+        if dp:
+            try:
+                dl = _h5_client().get_download(subject_id, season=season, episode=episode, detail_path=dp)
+                subs = normalize_subtitles(dl.get("captions") or [])
+            except Exception as exc:
+                log.debug("H5 subtitles fallback failed for %s: %s", subject_id, exc)
+    return {"ok": True, "subtitles": subs,
             "upstream_code": res.get("upstream_code")}
 
 

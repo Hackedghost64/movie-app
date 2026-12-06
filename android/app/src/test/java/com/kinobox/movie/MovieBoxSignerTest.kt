@@ -1,6 +1,8 @@
 package com.kinobox.movie.data.api
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.nio.charset.StandardCharsets
 
@@ -68,7 +70,15 @@ class MovieBoxSignerTest {
     @Test
     fun generateClientInfo_matchesPython() {
         val info = MovieBoxSigner.generateClientInfo("deadbeef1234")
-        val expected = """{"package_name":"com.community.oneroom","version_name":"4.0.03.0922.03","version_code":50020131,"os":"android","os_version":"14","device_id":"deadbeef1234","install_store":"google_play","brand":"Google","model":"Pixel 8 Pro","system_language":"en","net":"WIFI","region":"US","timezone":"America/New_York","sp_code":"0"}"""
+        val expected = """{"package_name":"com.community.oneroom","version_name":"4.0.04.1127.03","version_code":50020139,"os":"android","os_version":"14","device_id":"deadbeef1234","install_store":"google_play","brand":"Google","model":"Pixel 8 Pro","system_language":"en","net":"WIFI","region":"US","timezone":"America/New_York","sp_code":"0"}"""
         assertEquals(expected, info)
+    }
+
+    @Test
+    fun decoyChecks_rejectUpdateClipAndAcceptRealStream() {
+        assertTrue(MovieBoxApi.isDecoyUrl("https://macdn.aoneroom.com/other/2026/10/10/80da52722ee7de7a4303290af6783424.mp4"))
+        assertTrue(MovieBoxApi.isShortDecoyClip("https://cdn.aoneroom.com/update.mp4", 23, 824720L))
+        assertFalse(MovieBoxApi.isDecoyUrl("https://bcdnxw5.hakunaymatata.com/resource/c69f69fb.mp4?sign=abc"))
+        assertFalse(MovieBoxApi.isShortDecoyClip("https://bcdnxw5.hakunaymatata.com/resource/c69f69fb.mp4", 1465, 324115465L))
     }
 }

@@ -50,6 +50,9 @@ class DownloadEngine(
         val requestBuilder = Request.Builder()
             .url(url)
             .header("User-Agent", MovieBoxConstants.USER_AGENT)
+        if (url.contains("hakunaymatata.com", ignoreCase = true)) {
+            requestBuilder.header("Referer", "${MovieBoxConstants.H5_BASE_URL}/")
+        }
         if (!cookie.isNullOrBlank()) {
             requestBuilder.header("Cookie", cookie)
         }

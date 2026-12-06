@@ -91,7 +91,7 @@ class KinoRepository(
         scope.launch {
             // 1. Read Room disk cache first (< 30ms cold start!)
             if (_homeFeed.value == null) {
-                val cached = cacheDao.getFeed("home_tab_1")?.let { FeedCacheSerializer.fromJson(it.payloadJson) }
+                val cached = cacheDao.getFeed("home_tab_2")?.let { FeedCacheSerializer.fromJson(it.payloadJson) }
                 if (cached != null && (cached.hero != null || cached.sections.isNotEmpty())) {
                     _homeFeed.value = cached
                     _isHomeLoading.value = false
@@ -108,7 +108,7 @@ class KinoRepository(
                 feedLoadedOnce = true
                 cacheDao.upsertFeed(
                     CachedFeedEntity(
-                        cacheKey = "home_tab_1",
+                        cacheKey = "home_tab_2",
                         payloadJson = FeedCacheSerializer.toJson(fresh)
                     )
                 )

@@ -129,10 +129,13 @@ fun SearchScreen(
             val remote = api.search(keyword = trimmed, subjectType = selectedFilter)
             val merged = (remote + instantFuzzy).distinctBy { it.subjectId }
             results = merged
+            if (merged.isEmpty()) {
+                searchError = null
+            }
         } catch (e: KinoException) {
-            if (results.isEmpty()) searchError = e.displayMessage
+            searchError = e.displayMessage
         } catch (e: Exception) {
-            if (results.isEmpty()) searchError = e.message
+            searchError = e.message
         } finally {
             isLoading = false
         }
@@ -292,13 +295,13 @@ fun SearchScreen(
                         columns = GridCells.Fixed(3),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         items(results, key = { it.subjectId }) { item ->
                             CinemaPosterCard(
                                 item = item,
                                 onClick = { onOpenDetail(item.subjectId) },
-                                showTitle = false,
+                                showTitle = true,
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }

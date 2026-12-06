@@ -282,8 +282,13 @@ class MovieBoxApi(
             }.awaitAll().flatten().distinctBy { it.subjectId }
         }
 
-        val ranked = FuzzySearch.filterAndRank(merged, trimmed)
-        val remainder = merged.filter { m -> ranked.none { it.subjectId == m.subjectId } }
+        val withPage2 = if (page == 1 && merged.size < 12 && variants.isNotEmpty()) {
+            val extra = runCatching { searchSingle(variants.first(), 2, perPage, subjectType) }.getOrDefault(emptyList())
+            (merged + extra).distinctBy { it.subjectId }
+        } else merged
+
+        val ranked = FuzzySearch.filterAndRank(withPage2, trimmed)
+        val remainder = withPage2.filter { m -> ranked.none { it.subjectId == m.subjectId } }
         ranked + remainder
     }
 
@@ -293,10 +298,16 @@ class MovieBoxApi(
         perPage: Int,
         subjectType: Int?
     ): List<SubjectItem> {
+        val tabId = when (subjectType) {
+            1 -> "Movie"
+            2 -> "TV"
+            else -> "MovieTV"
+        }
         val body = JSONObject()
             .put("page", page)
-            .put("perPage", perPage)
+            .put("perPage", perPage.coerceAtMost(20))
             .put("keyword", keyword)
+            .put("tabId", tabId)
         if (subjectType != null) {
             body.put("subjectType", subjectType)
         }
@@ -686,7 +697,7 @@ class MovieBoxApi(
                 for (j in 0 until nestedSubjects.length()) {
                     val sObj = nestedSubjects.optJSONObject(j) ?: continue
                     parseSubject(sObj)?.let { item ->
-                        if ((item.subjectType == 1 || item.subjectType == 2 || item.subjectType == 7) && seen.add(item.subjectId)) {
+                        if ((item.subjectType == 1 || item.subjectType == 2) && seen.add(item.subjectId)) {
                             out.add(item)
                         }
                     }
@@ -694,7 +705,7 @@ class MovieBoxApi(
             } else {
                 val subjectObj = obj.optJSONObject("subject") ?: obj
                 parseSubject(subjectObj)?.let { item ->
-                    if ((item.subjectType == 1 || item.subjectType == 2 || item.subjectType == 7) && seen.add(item.subjectId)) {
+                    if ((item.subjectType == 1 || item.subjectType == 2) && seen.add(item.subjectId)) {
                         out.add(item)
                     }
                 }
@@ -707,6 +718,14 @@ class MovieBoxApi(
         val id = obj.optString("subjectId").ifBlank { obj.optString("id") }
         val title = obj.optString("title").ifBlank { obj.optString("name") }
         if (id.isBlank() || title.isBlank()) return null
+
+        val subjectType = obj.optInt("subjectType", 1)
+        val genre = obj.optString("genre")
+        val description = obj.optString("description").ifBlank { obj.optString("desc") }
+        val corner = obj.optString("corner")
+        if (isBlockedAdultOrSpam(obj, title, genre, description, corner, subjectType)) {
+            return null
+        }
 
         val coverObj = obj.optJSONObject("cover")
         val coverUrl = coverObj?.optString("url")
@@ -735,13 +754,34 @@ class MovieBoxApi(
             title = title,
             coverUrl = coverUrl,
             backdropUrl = backdropUrl,
-            subjectType = obj.optInt("subjectType", 1),
+            subjectType = subjectType,
             releaseYear = year,
             rating = rating,
-            genre = obj.optString("genre"),
-            description = obj.optString("description").ifBlank { obj.optString("desc") },
+            genre = genre,
+            description = description,
             durationMinutes = durationSec / 60
         )
+    }
+
+    private fun isBlockedAdultOrSpam(
+        obj: JSONObject,
+        title: String,
+        genre: String,
+        description: String,
+        corner: String,
+        subjectType: Int
+    ): Boolean {
+        if (subjectType == 7) return true // Short-TV / vertical drama spam
+        if (obj.optInt("isAdult", 0) == 1 || obj.optBoolean("adult", false)) return true
+
+        val combined = "$title $genre $corner $description".lowercase()
+        val blockedSubstrings = listOf(
+            "erotic", "aiadult", "18+", "hentai", "porn", "nsfw", "onlyfans", "softcore"
+        )
+        if (blockedSubstrings.any { combined.contains(it) }) return true
+
+        val blockedWordRegex = Regex("\\b(sex|xxx|xx|nude|ecchi|uncensored|adult)\\b")
+        return blockedWordRegex.containsMatchIn(combined)
     }
 
     private fun parseSeasonInfo(root: JSONObject): List<SeasonInfo> {

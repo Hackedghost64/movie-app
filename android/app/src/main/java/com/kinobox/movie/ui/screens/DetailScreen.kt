@@ -91,6 +91,7 @@ fun DetailScreen(
     repository: KinoRepository,
     downloadManager: DownloadManager,
     onBack: () -> Unit,
+    onOpenDetail: (String) -> Unit,
     onPlay: (subjectId: String, title: String, coverUrl: String, subjectType: Int, season: Int, episode: Int) -> Unit,
     onOpenDownloads: () -> Unit
 ) {
@@ -501,7 +502,7 @@ fun DetailScreen(
                                         cardWidth = 108.dp,
                                         showTitle = false,
                                         onClick = {
-                                            onPlay(rec.subjectId, rec.title, rec.coverUrl, rec.subjectType, if (rec.isSeries) 1 else 0, if (rec.isSeries) 1 else 0)
+                                            onOpenDetail(rec.subjectId)
                                         }
                                     )
                                 }

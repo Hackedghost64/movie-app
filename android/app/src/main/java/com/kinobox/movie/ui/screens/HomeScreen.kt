@@ -873,28 +873,38 @@ private fun ContinueWatchingCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(34.dp)
+                .height(40.dp)
                 .background(KinoSurface)
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = Icons.Default.Info,
-                contentDescription = "Details",
-                tint = KinoIvory.copy(alpha = 0.75f),
+            Box(
                 modifier = Modifier
-                    .size(18.dp)
-                    .clickable(onClick = onInfo)
-            )
-            Icon(
-                imageVector = Icons.Default.Close,
-                contentDescription = "Remove from Continue Watching",
-                tint = KinoIvory.copy(alpha = 0.75f),
+                    .size(36.dp)
+                    .clickable(onClick = onInfo),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Info,
+                    contentDescription = "Details",
+                    tint = KinoIvory.copy(alpha = 0.85f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+            Box(
                 modifier = Modifier
-                    .size(18.dp)
-                    .clickable(onClick = onRemove)
-            )
+                    .size(36.dp)
+                    .clickable(onClick = onRemove),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Remove from Continue Watching",
+                    tint = KinoIvory.copy(alpha = 0.75f),
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

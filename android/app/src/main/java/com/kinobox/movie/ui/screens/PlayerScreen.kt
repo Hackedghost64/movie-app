@@ -37,11 +37,13 @@ import androidx.compose.material.icons.filled.BrightnessHigh
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -102,6 +104,7 @@ import com.kinobox.movie.data.api.KinoErrorCode
 import com.kinobox.movie.data.api.KinoException
 import com.kinobox.movie.data.api.MovieBoxApi
 import com.kinobox.movie.data.api.MovieBoxConstants
+import com.kinobox.movie.data.api.SeasonInfo
 import com.kinobox.movie.data.api.StreamSource
 import com.kinobox.movie.data.local.DownloadDao
 import com.kinobox.movie.data.local.DownloadEntity
@@ -149,8 +152,40 @@ fun PlayerScreen(
     val context = LocalContext.current
     val activity = context as? Activity
     val scope = rememberCoroutineScope()
-    val progressKey = remember(subjectId, season, episode) {
-        WatchProgressEntity.makeKey(subjectId, season, episode)
+    var activeSeason by remember(subjectId, season) { mutableIntStateOf(season) }
+    var activeEpisode by remember(subjectId, episode) { mutableIntStateOf(episode) }
+    var activeDownloadId by remember(subjectId, downloadId) { mutableStateOf(downloadId) }
+    var seasons by remember(subjectId) { mutableStateOf<List<SeasonInfo>>(emptyList()) }
+    var autoAdvanceCountdown by remember { mutableStateOf<Int?>(null) }
+
+    val isSeries = subjectType == 2 || subjectType == 7 || activeSeason > 0 || activeEpisode > 0
+    val progressKey = remember(subjectId, activeSeason, activeEpisode) {
+        WatchProgressEntity.makeKey(subjectId, activeSeason, activeEpisode)
+    }
+
+    val nextEpisodeTarget: Pair<Int, Int>? = remember(seasons, activeSeason, activeEpisode, isSeries) {
+        if (!isSeries) {
+            null
+        } else if (seasons.isNotEmpty()) {
+            val sIdx = seasons.indexOfFirst { it.seasonNumber == activeSeason.coerceAtLeast(1) }
+            if (sIdx >= 0) {
+                val curSeason = seasons[sIdx]
+                val nextInSeason = curSeason.episodes.firstOrNull { it.episode > activeEpisode }
+                if (nextInSeason != null) {
+                    curSeason.seasonNumber to nextInSeason.episode
+                } else {
+                    val nextSeason = seasons.getOrNull(sIdx + 1)
+                    val firstNextEp = nextSeason?.episodes?.firstOrNull()
+                    if (nextSeason != null && firstNextEp != null) {
+                        nextSeason.seasonNumber to firstNextEp.episode
+                    } else null
+                }
+            } else {
+                activeSeason.coerceAtLeast(1) to (activeEpisode + 1)
+            }
+        } else if (activeEpisode > 0) {
+            activeSeason.coerceAtLeast(1) to (activeEpisode + 1)
+        } else null
     }
 
     var streamUrl by remember { mutableStateOf<String?>(null) }
@@ -253,8 +288,8 @@ fun PlayerScreen(
                     title = title,
                     coverUrl = coverUrl,
                     subjectType = subjectType,
-                    season = season,
-                    episode = episode,
+                    season = activeSeason,
+                    episode = activeEpisode,
                     positionMs = pos,
                     durationMs = dur.coerceAtLeast(pos)
                 )
@@ -280,7 +315,7 @@ fun PlayerScreen(
     }
 
     fun buildMediaItem(uri: Uri): MediaItem {
-        val displayTitle = if (season > 0 && episode > 0) "$title • S${season}E${episode}" else title
+        val displayTitle = if (activeSeason > 0 && activeEpisode > 0) "$title • S${activeSeason}E${activeEpisode}" else title
         val meta = MediaMetadata.Builder()
             .setTitle(displayTitle)
             .apply {
@@ -321,12 +356,56 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(subjectId, season, episode, downloadId) {
+    fun switchToEpisode(nextSe: Int, nextEp: Int) {
+        autoAdvanceCountdown = null
+        persistProgress(
+            exoPlayer.currentPosition.coerceAtLeast(0L),
+            exoPlayer.duration.coerceAtLeast(0L)
+        )
+        exoPlayer.stop()
+        streamUrl = null
+        availableStreams = emptyList()
+        selectedStream = null
+        errorMsg = null
+        isBuffering = true
+        positionMs = 0L
+        durationMs = 0L
+        activeDownloadId = null
+        activeSeason = nextSe
+        activeEpisode = nextEp
+    }
+
+    LaunchedEffect(subjectId, isSeries) {
+        if (isSeries) {
+            runCatching { api.getSeasonInfo(subjectId) }
+                .getOrNull()
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { seasons = it }
+        }
+    }
+
+    LaunchedEffect(autoAdvanceCountdown, nextEpisodeTarget) {
+        val count = autoAdvanceCountdown ?: return@LaunchedEffect
+        val target = nextEpisodeTarget
+        if (target == null) {
+            autoAdvanceCountdown = null
+            return@LaunchedEffect
+        }
+        if (count <= 0) {
+            switchToEpisode(target.first, target.second)
+        } else {
+            delay(1000L)
+            autoAdvanceCountdown = count - 1
+        }
+    }
+
+    LaunchedEffect(subjectId, activeSeason, activeEpisode, activeDownloadId) {
+        autoAdvanceCountdown = null
         val saved = watchProgressDao.getByKey(progressKey)
         val resumeMs = saved?.positionMs ?: 0L
         var offlineFile: File? = null
 
-        val lookupId = downloadId?.takeIf { it.isNotBlank() } ?: DownloadEntity.makeId(subjectId, season, episode)
+        val lookupId = activeDownloadId?.takeIf { it.isNotBlank() } ?: DownloadEntity.makeId(subjectId, activeSeason, activeEpisode)
         val dlEntity = downloadDao.getById(lookupId)
         if (dlEntity != null && dlEntity.status == DownloadEntity.STATUS_COMPLETED) {
             val candidate = File(dlEntity.localPath)
@@ -344,12 +423,12 @@ fun PlayerScreen(
             if (resumeMs > 0L) {
                 exoPlayer.seekTo(resumeMs)
             }
-        } else if (!downloadId.isNullOrBlank()) {
+        } else if (!activeDownloadId.isNullOrBlank()) {
             isBuffering = false
             errorMsg = "${KinoErrorCode.ERR_STORAGE_IO.code}: Offline file not found on disk"
         } else {
             try {
-                val playInfo = api.getPlayInfo(subjectId, season, episode)
+                val playInfo = api.getPlayInfo(subjectId, activeSeason, activeEpisode)
                 availableStreams = playInfo.streams
                 val best = playInfo.streams.firstOrNull()
                 if (best != null) {
@@ -409,6 +488,9 @@ fun PlayerScreen(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 isBuffering = playbackState == Player.STATE_BUFFERING ||
                     (playbackState == Player.STATE_IDLE && streamUrl == null && errorMsg == null)
+                if (playbackState == Player.STATE_ENDED && nextEpisodeTarget != null && errorMsg == null) {
+                    autoAdvanceCountdown = 5
+                }
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
@@ -621,8 +703,8 @@ fun PlayerScreen(
                         )
                     }
 
-                    val headerTitle = if (season > 0 || episode > 0) {
-                        "S%d: E%d \"%s\"".format(season, episode, title)
+                    val headerTitle = if (activeSeason > 0 || activeEpisode > 0) {
+                        "S%d: E%d \"%s\"".format(activeSeason, activeEpisode, title)
                     } else {
                         title
                     }
@@ -841,6 +923,77 @@ fun PlayerScreen(
                                     AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 }
                             }
+                        )
+                        if (nextEpisodeTarget != null) {
+                            NetflixActionItem(
+                                icon = Icons.Default.SkipNext,
+                                label = "Next Ep",
+                                onClick = { switchToEpisode(nextEpisodeTarget.first, nextEpisodeTarget.second) }
+                            )
+                        }
+                        NetflixActionItem(
+                            icon = Icons.Default.Info,
+                            label = "Details",
+                            onClick = onBack
+                        )
+                    }
+                }
+            }
+        }
+
+        // Next-episode countdown prompt on playback completion
+        val countdown = autoAdvanceCountdown
+        val nextTarget = nextEpisodeTarget
+        if (countdown != null && nextTarget != null && errorMsg == null) {
+            Surface(
+                shape = KinoSquircleShape(14.dp),
+                color = KinoSurface.copy(alpha = 0.94f),
+                border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.16f)),
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 24.dp, bottom = 78.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column {
+                        Text(
+                            text = "Up Next · S${nextTarget.first} E${nextTarget.second}",
+                            color = KinoIvory,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Playing in ${countdown}s",
+                            color = KinoIvory.copy(alpha = 0.72f),
+                            fontSize = 11.sp
+                        )
+                    }
+                    Surface(
+                        onClick = { switchToEpisode(nextTarget.first, nextTarget.second) },
+                        shape = KinoSquircleShape(8.dp),
+                        color = NetflixRed
+                    ) {
+                        Text(
+                            text = "Play Now",
+                            color = KinoIvory,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = { autoAdvanceCountdown = null },
+                        shape = KinoSquircleShape(8.dp),
+                        color = Color.White.copy(alpha = 0.12f)
+                    ) {
+                        Text(
+                            text = "Cancel",
+                            color = KinoIvory,
+                            fontSize = 12.sp,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
                     }
                 }

@@ -194,18 +194,29 @@ private fun KinoNavigationRoot(app: KinoApp) {
                                 listState = homeListState,
                                 onOpenDetail = { id -> navController.navigate("detail/$id") },
                                 onPlayHero = { hero ->
-                                    val encTitle = Uri.encode(hero.title)
-                                    val encCover = Uri.encode(hero.coverUrl)
-                                    val se = if (hero.isSeries) 1 else 0
-                                    val ep = if (hero.isSeries) 1 else 0
-                                    navController.navigate(
-                                        "player/${hero.subjectId}?title=$encTitle&cover=$encCover" +
-                                            "&type=${hero.subjectType}&se=$se&ep=$ep"
-                                    )
+                                    scope.launch {
+                                        val latest = runCatching {
+                                            app.database.watchProgressDao().getLatestForSubject(hero.subjectId)
+                                        }.getOrNull()
+                                        val se = latest?.season ?: if (hero.isSeries) 1 else 0
+                                        val ep = latest?.episode ?: if (hero.isSeries) 1 else 0
+                                        val encTitle = Uri.encode(hero.title)
+                                        val encCover = Uri.encode(hero.coverUrl)
+                                        navController.navigate("detail/${hero.subjectId}") {
+                                            launchSingleTop = true
+                                        }
+                                        navController.navigate(
+                                            "player/${hero.subjectId}?title=$encTitle&cover=$encCover" +
+                                                "&type=${hero.subjectType}&se=$se&ep=$ep"
+                                        )
+                                    }
                                 },
                                 onResumePlayback = { progress ->
                                     val encTitle = Uri.encode(progress.title)
                                     val encCover = Uri.encode(progress.coverUrl)
+                                    navController.navigate("detail/${progress.subjectId}") {
+                                        launchSingleTop = true
+                                    }
                                     navController.navigate(
                                         "player/${progress.subjectId}?title=$encTitle&cover=$encCover" +
                                             "&type=${progress.subjectType}&se=${progress.season}&ep=${progress.episode}"
@@ -225,6 +236,9 @@ private fun KinoNavigationRoot(app: KinoApp) {
                                     val encCover = Uri.encode(dl.coverUrl)
                                     val encDlId = Uri.encode(dl.id)
                                     val type = if (dl.season > 0 || dl.episode > 0) 2 else 1
+                                    navController.navigate("detail/${dl.subjectId}") {
+                                        launchSingleTop = true
+                                    }
                                     navController.navigate(
                                         "player/${dl.subjectId}?title=$encTitle&cover=$encCover" +
                                             "&type=$type&se=${dl.season}&ep=${dl.episode}&downloadId=$encDlId"
@@ -252,6 +266,7 @@ private fun KinoNavigationRoot(app: KinoApp) {
                         repository = app.repository,
                         downloadManager = app.downloadManager,
                         onBack = { navController.popBackStack() },
+                        onOpenDetail = { id -> navController.navigate("detail/$id") },
                         onPlay = { id, title, cover, type, se, ep ->
                             val encTitle = Uri.encode(title)
                             val encCover = Uri.encode(cover)

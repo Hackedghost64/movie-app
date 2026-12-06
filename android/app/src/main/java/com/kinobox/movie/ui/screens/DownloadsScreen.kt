@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
@@ -206,6 +207,7 @@ fun DownloadsScreen(
                         CompletedDownloadCard(
                             item = item,
                             onPlay = { onPlayOffline(item) },
+                            onOpenDetail = { onOpenDetail(item.subjectId) },
                             onDelete = { downloadManager.cancel(item.id) }
                         )
                     }
@@ -326,6 +328,7 @@ private fun ActiveDownloadCard(
 private fun CompletedDownloadCard(
     item: DownloadEntity,
     onPlay: () -> Unit,
+    onOpenDetail: () -> Unit,
     onDelete: () -> Unit
 ) {
     val shape = KinoSquircleShape(14.dp)
@@ -366,6 +369,9 @@ private fun CompletedDownloadCard(
             )
             val mb = item.totalBytes / (1024.0 * 1024.0)
             Text(text = String.format("%.1f MB", mb), style = KinoTechMono, color = KinoSlate)
+        }
+        IconButton(onClick = onOpenDetail) {
+            Icon(Icons.Default.Info, contentDescription = "Details", tint = KinoIvory.copy(alpha = 0.8f))
         }
         IconButton(onClick = onPlay) {
             Icon(Icons.Default.PlayArrow, contentDescription = "Play Offline", tint = KinoGold)

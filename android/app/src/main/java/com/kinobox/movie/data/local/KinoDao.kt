@@ -14,6 +14,9 @@ interface WatchProgressDao {
     @Query("SELECT * FROM watch_progress WHERE `key` = :key LIMIT 1")
     suspend fun getByKey(key: String): WatchProgressEntity?
 
+    @Query("SELECT * FROM watch_progress WHERE subjectId = :subjectId ORDER BY updatedAt DESC LIMIT 1")
+    suspend fun getLatestForSubject(subjectId: String): WatchProgressEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: WatchProgressEntity)
 

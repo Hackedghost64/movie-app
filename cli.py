@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MovieBox Terminal CLI (Tier 1) — search, stream, and resumable batch download."""
+"""Screenplay CLI — anime-cli style movie & series streaming, search, and resumable batch downloads."""
 from __future__ import annotations
 
 import argparse
@@ -12,6 +12,10 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+BASE_DIR = os.path.dirname(os.path.realpath(__file__))
+if BASE_DIR not in sys.path:
+    sys.path.insert(0, BASE_DIR)
+
 from downloader import (
     DEFAULT_USER_AGENT,
     DownloadError,
@@ -22,23 +26,36 @@ from moviebox_client import MovieBoxClient
 
 logger = logging.getLogger(__name__)
 
-APP_VERSION = "1.0.0"
-STATE_DIR = Path.home() / ".mbx"
+APP_VERSION = "2.0.0"
+STATE_DIR = Path.home() / ".screenplay"
+LEGACY_STATE_DIR = Path.home() / ".mbx"
 HISTORY_FILE = STATE_DIR / "history.json"
 DEFAULT_DOWNLOAD_DIR = Path.cwd() / "downloads"
 
 C_RESET = "\033[0m"
 C_BOLD = "\033[1m"
 C_DIM = "\033[2m"
+C_CRIMSON = "\033[38;2;229;9;20m"
 C_CYAN = "\033[36m"
 C_GREEN = "\033[32m"
 C_YELLOW = "\033[33m"
-C_ORANGE = "\033[38;5;208m"
+C_ORANGE = "\033[38;2;232;184;75m"
+C_GOLD = "\033[38;2;232;184;75m"
 C_RED = "\033[31m"
 
 
 def banner() -> None:
-    print(f"\n{C_BOLD}{C_CYAN}🎬 MBX Terminal{C_RESET} {C_DIM}v{APP_VERSION} — MovieBox Stream & Resumable Downloader{C_RESET}\n")
+    print(
+        f"""
+{C_CRIMSON}{C_BOLD}  ███████╗ ██████╗██████╗ ███████╗███████╗███╗   ██╗██████╗ ██╗      █████╗ ██╗   ██╗
+  ██╔════╝██╔════╝██╔══██╗██╔════╝██╔════╝████╗  ██║██╔══██╗██║     ██╔══██╗╚██╗ ██╔╝
+  ███████╗██║     ██████╔╝█████╗  █████╗  ██╔██╗ ██║██████╔╝██║     ███████║ ╚████╔╝
+  ╚════██║██║     ██╔══██╗██╔══╝  ██╔══╝  ██║╚██╗██║██╔═══╝ ██║     ██╔══██║  ╚██╔╝
+  ███████║╚██████╗██║  ██║███████╗███████╗██║ ╚████║██║     ███████╗██║  ██║   ██║
+  ╚══════╝ ╚═════╝╚═╝  ╚═╝╚══════╝╚══════╝╚═╝  ╚═══╝╚═╝     ╚══════╝╚═╝  ╚═╝   ╚═╝{C_RESET}
+    {C_GOLD}Screenplay v{APP_VERSION}{C_RESET} {C_DIM}· Direct REST API · 1080p Streaming · Clean Search · Zero-Config{C_RESET}
+"""
+    )
 
 
 def fzf_select(
@@ -146,10 +163,30 @@ def fzf_multi_select(
 # -----------------------------------------------------------------------------
 # Payload helpers (uses wrapper.moviebox_wrapper.translate when available)
 # -----------------------------------------------------------------------------
+def _is_safe_cinema_subject(obj: Dict[str, Any]) -> bool:
+    import re
+    stype = obj.get("subjectType") or obj.get("type")
+    if stype in (5, 6, 7, 9):
+        return False
+    if obj.get("isAdult") == 1 or obj.get("adult") is True:
+        return False
+    title = str(obj.get("title") or obj.get("name") or "")
+    genre = str(obj.get("genre") or (obj.get("extra") or {}).get("genre") or "")
+    corner = str(obj.get("corner") or (obj.get("extra") or {}).get("corner") or "")
+    desc = str(obj.get("description") or obj.get("desc") or "")
+    meta = f"{title} {genre} {corner}".lower()
+    if any(k in meta or k in desc.lower() for k in ("erotic", "aiadult", "18+", "hentai", "porn", "nsfw", "onlyfans", "softcore")):
+        return False
+    if re.search(r"\b(sex|xxx|xx|nude|ecchi|uncensored|adult)\b", meta):
+        return False
+    return True
+
+
 def _extract_search_items(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
     try:
         from wrapper.moviebox_wrapper.translate import normalize_search
-        return normalize_search(payload).get("results", [])
+        raw_res = normalize_search(payload).get("results", [])
+        return [it for it in raw_res if _is_safe_cinema_subject(it)]
     except Exception:
         pass
 
@@ -162,7 +199,7 @@ def _extract_search_items(payload: Dict[str, Any]) -> List[Dict[str, Any]]:
                 continue
             subjects = section.get("subjects") if isinstance(section.get("subjects"), list) else [section]
             for s in subjects:
-                if isinstance(s, dict) and (s.get("subjectId") or s.get("id")):
+                if isinstance(s, dict) and (s.get("subjectId") or s.get("id")) and _is_safe_cinema_subject(s):
                     items.append({
                         "id": str(s.get("subjectId") or s.get("id") or ""),
                         "title": s.get("title") or s.get("name") or "Untitled",
@@ -563,12 +600,16 @@ def cmd_dl(
 
 def cmd_continue(client: MovieBoxClient, player: Optional[str] = None) -> int:
     hist = load_history()
+    if (not hist or not hist.get("subject_id")) and (LEGACY_STATE_DIR / "history.json").exists():
+        run_legacy = json.loads((LEGACY_STATE_DIR / "history.json").read_text())
+        if isinstance(run_legacy, dict):
+            hist = run_legacy
     if not hist or not hist.get("subject_id"):
         print(f"{C_YELLOW}No watch history found yet.{C_RESET}")
         return 1
     se = int(hist.get("season", 0))
     ep = int(hist.get("episode", 0))
-    title = hist.get("title") or "MovieBox"
+    title = hist.get("title") or "Screenplay"
     print(f"{C_CYAN}Resuming {title} (S{se:02d}E{ep:02d})...{C_RESET}")
     streams = _extract_streams(client.get_play_info(hist["subject_id"], season=se, episode=ep))
     if not streams:
@@ -577,14 +618,72 @@ def cmd_continue(client: MovieBoxClient, player: Optional[str] = None) -> int:
     return launch_player(streams[0]["url"], title, cookie=streams[0].get("cookie"), player_override=player)
 
 
+def show_help() -> None:
+    banner()
+    print(
+        f"""{C_BOLD}Usage:{C_RESET}
+  screenplay                         Launch interactive menu
+  screenplay "one piece"             Search & stream immediately (anime-cli style)
+  screenplay -c                      Resume last watched movie or episode
+  screenplay -o "blue box"           Download movie or batch series (1080p MP4)
+  screenplay watch <query>           Search and stream with -s / -e / --player
+  screenplay dl <query>              Download with -s / -e / -r / -o
+  screenplay search <query>          Search clean cinema catalog
+  screenplay info <query>            Inspect title metadata
+  screenplay --server                Run MBX gateway daemon
+  screenplay --build-apk [--install] Build Screenplay Android APK (and install via ADB)
+  screenplay --update                Pull & reinstall latest Screenplay CLI + wrapper
+  screenplay --clear-data [-y]       Clear saved watch history
+"""
+    )
+
+
+def _cmd_clear_data(force: bool = False) -> int:
+    if not force:
+        ans = input("Clear saved Screenplay history? [y/N]: ").strip().lower()
+        if ans not in ("y", "yes"):
+            print("Cancelled.")
+            return 0
+    for f in (HISTORY_FILE, LEGACY_STATE_DIR / "history.json"):
+        if f.exists():
+            f.unlink()
+    print(f"{C_GREEN}Cleared saved history.{C_RESET}")
+    return 0
+
+
+def _cmd_build_apk(install: bool = False) -> int:
+    android_dir = Path(BASE_DIR) / "android"
+    if not android_dir.exists():
+        print(f"{C_RED}Android directory not found at {android_dir}{C_RESET}")
+        return 1
+    rc = subprocess.call(["./gradlew", "assembleRelease", "--no-daemon"], cwd=str(android_dir))
+    if rc == 0 and install:
+        apk = android_dir / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
+        subprocess.call(["adb", "install", "-r", str(apk)])
+    return rc
+
+
+def _cmd_update() -> int:
+    installer = Path(BASE_DIR) / "install.sh"
+    subprocess.call(["git", "-C", BASE_DIR, "pull", "--ff-only"])
+    if installer.exists():
+        return subprocess.call(["bash", str(installer)])
+    return 0
+
+
 def interactive_menu(client: MovieBoxClient) -> int:
     menu_options = [
-        "🎬 Watch / Stream a Movie or Series",
-        "📥 Download Movie or Batch Series (Resumable)",
-        "▶️  Continue Watching",
-        "🔍 Search Titles",
+        "🔍 Search & Watch Movie / Series",
+        "▶  Continue Watching (Resume last)",
+        "📥 Download Movie or Batch Series (Resumable 1080p)",
+        "🔎 Search Catalog Only",
         "ℹ️  Title Info & Metadata",
-        "🚪 Exit",
+        "🎛️  Gateway Status / Daemon (mbx status)",
+        "📱 Build & Install Screenplay Android APK",
+        "🔄 Update Screenplay CLI (--update)",
+        "🗑️  Clear Saved History (--clear-data)",
+        "❓ Help & Shortcuts Guide",
+        "❌ Exit",
     ]
     while True:
         banner()
@@ -592,13 +691,23 @@ def interactive_menu(client: MovieBoxClient) -> int:
         if sel == 0:
             return cmd_watch(client)
         if sel == 1:
-            return cmd_dl(client)
-        if sel == 2:
             return cmd_continue(client)
+        if sel == 2:
+            return cmd_dl(client)
         if sel == 3:
             cmd_search(client, None)
         elif sel == 4:
             cmd_info(client, None)
+        elif sel == 5:
+            subprocess.call(["mbx", "status"])
+        elif sel == 6:
+            return _cmd_build_apk(install=True)
+        elif sel == 7:
+            return _cmd_update()
+        elif sel == 8:
+            _cmd_clear_data()
+        elif sel == 9:
+            show_help()
         else:
             print("Goodbye!")
             return 0
@@ -606,10 +715,10 @@ def interactive_menu(client: MovieBoxClient) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="mbx",
-        description="MovieBox Terminal CLI — search, stream, and resumable download",
+        prog="screenplay",
+        description="Screenplay CLI — anime-cli style movie & series streaming, search, and resumable download",
     )
-    parser.add_argument("-v", "--version", action="version", version=f"mbx {APP_VERSION}")
+    parser.add_argument("-v", "--version", action="version", version=f"screenplay {APP_VERSION}")
 
     sub = parser.add_subparsers(dest="command")
 
@@ -627,7 +736,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_dl.add_argument("-o", "--output", type=str, default=str(DEFAULT_DOWNLOAD_DIR))
     p_dl.add_argument("--no-aria2", action="store_true", help="Use pure-Python Range downloader")
 
-    p_search = sub.add_parser("search", help="Search MovieBox catalog")
+    p_search = sub.add_parser("search", help="Search clean cinema catalog")
     p_search.add_argument("query", nargs="*", help="Search keyword")
 
     p_cont = sub.add_parser("continue", help="Resume last watched title")
@@ -640,8 +749,51 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
+    raw_argv = list(sys.argv[1:] if argv is None else argv)
+    known_cmds = {"watch", "dl", "download", "search", "continue", "info"}
+
+    # Support anime-cli style direct flags and free-form query: `screenplay one piece`, `screenplay -c`, `screenplay -o dark`
+    if raw_argv and raw_argv[0] not in known_cmds:
+        if raw_argv[0] in ("-h", "--help", "help"):
+            show_help()
+            return 0
+        if raw_argv[0] in ("-v", "--version"):
+            print(f"screenplay {APP_VERSION}")
+            return 0
+        ap = argparse.ArgumentParser(prog="screenplay", add_help=False)
+        ap.add_argument("-c", "--continue", dest="cont", action="store_true")
+        ap.add_argument("-o", "--download", dest="dl", action="store_true")
+        ap.add_argument("--clear-data", "--clear", dest="clear_data", action="store_true")
+        ap.add_argument("-y", "--yes", dest="assume_yes", action="store_true")
+        ap.add_argument("--build-apk", dest="build_apk", action="store_true")
+        ap.add_argument("--install", dest="install", action="store_true")
+        ap.add_argument("-u", "--update", dest="update", action="store_true")
+        ap.add_argument("--server", dest="server", action="store_true")
+        ap.add_argument("--player", type=str, default=None)
+        ap.add_argument("-s", "--season", type=int, default=None)
+        ap.add_argument("-e", "--episode", type=int, default=None)
+        top_args, rest = ap.parse_known_args(raw_argv)
+        q = " ".join(rest).strip() or None
+
+        if top_args.clear_data:
+            return _cmd_clear_data(force=top_args.assume_yes)
+        if top_args.build_apk:
+            return _cmd_build_apk(install=top_args.install)
+        if top_args.update:
+            return _cmd_update()
+        if top_args.server:
+            return subprocess.call(["mbx", "up"])
+
+        client = MovieBoxClient()
+        if top_args.cont:
+            return cmd_continue(client, player=top_args.player)
+        if top_args.dl:
+            return cmd_dl(client, q, season=top_args.season, episode=top_args.episode)
+        if q:
+            return cmd_watch(client, q, season=top_args.season, episode=top_args.episode, player=top_args.player)
+
     parser = build_parser()
-    args = parser.parse_args(argv)
+    args = parser.parse_args(raw_argv)
     client = MovieBoxClient()
 
     if args.command is None:

@@ -143,7 +143,7 @@ class MovieBoxApi(
         val requestBuilder = Request.Builder().url(fullUrl)
         reqHeaders.forEach { (k, v) -> requestBuilder.header(k, v) }
 
-        val reqBody = bodyBytes?.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val reqBody = bodyBytes?.toRequestBody("application/json".toMediaType())
         when (method.uppercase()) {
             "POST" -> requestBuilder.post(reqBody ?: ByteArray(0).toRequestBody(null))
             "GET" -> requestBuilder.get()
@@ -190,7 +190,7 @@ class MovieBoxApi(
         params: Map<String, Any> = emptyMap(),
         jsonBody: JSONObject? = null
     ): JSONObject {
-        if (userToken.isNullOrBlank()) {
+        if (method.equals("POST", ignoreCase = true) && userToken.isNullOrBlank()) {
             bootstrapSession(force = false)
         }
         return try {
@@ -275,11 +275,17 @@ class MovieBoxApi(
         }.take(2)
 
         val merged = coroutineScope {
-            variants.map { variant ->
+            val deferreds = variants.map { variant ->
                 async {
-                    runCatching { searchSingle(variant, page, perPage, subjectType) }.getOrDefault(emptyList())
+                    runCatching { searchSingle(variant, page, perPage, subjectType) }
                 }
-            }.awaitAll().flatten().distinctBy { it.subjectId }
+            }
+            val outcomes = deferreds.awaitAll()
+            val successes = outcomes.mapNotNull { it.getOrNull() }
+            if (successes.isEmpty()) {
+                outcomes.firstNotNullOfOrNull { it.exceptionOrNull() }?.let { throw it }
+            }
+            successes.flatten().distinctBy { it.subjectId }
         }
 
         val withPage2 = if (page == 1 && merged.size < 12 && variants.isNotEmpty()) {
@@ -774,14 +780,15 @@ class MovieBoxApi(
         if (subjectType == 7) return true // Short-TV / vertical drama spam
         if (obj.optInt("isAdult", 0) == 1 || obj.optBoolean("adult", false)) return true
 
-        val combined = "$title $genre $corner $description".lowercase()
-        val blockedSubstrings = listOf(
+        val metaText = "$title $genre $corner".lowercase()
+        val descText = description.lowercase()
+        val explicitSubstrings = listOf(
             "erotic", "aiadult", "18+", "hentai", "porn", "nsfw", "onlyfans", "softcore"
         )
-        if (blockedSubstrings.any { combined.contains(it) }) return true
+        if (explicitSubstrings.any { metaText.contains(it) || descText.contains(it) }) return true
 
         val blockedWordRegex = Regex("\\b(sex|xxx|xx|nude|ecchi|uncensored|adult)\\b")
-        return blockedWordRegex.containsMatchIn(combined)
+        return blockedWordRegex.containsMatchIn(metaText)
     }
 
     private fun parseSeasonInfo(root: JSONObject): List<SeasonInfo> {

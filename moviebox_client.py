@@ -258,13 +258,51 @@ class MovieBoxClient:
         subject_type: Optional[int] = None,
     ) -> Dict[str, Any]:
         """Search movies and series by keyword."""
+        import re
         path = "/wefeed-mobile-bff/subject-api/search/v2"
         params = {"host": "api6.aoneroom.com"}
-        body: Dict[str, Any] = {"page": page, "perPage": per_page, "keyword": keyword}
+        tab_id = {1: "Movie", 2: "TV"}.get(subject_type, "MovieTV")
+        cleaned = keyword.strip()
+        spaced = re.sub(r"\s+", " ", re.sub(r"[-_]+", " ", cleaned)).strip()
+        collapsed = re.sub(r"[-_\s]+", "", cleaned).strip()
+        variants = []
+        if spaced:
+            variants.append(spaced)
+        if collapsed and collapsed.lower() != spaced.lower():
+            variants.append(collapsed)
+        if not variants:
+            variants = [keyword]
+
+        body: Dict[str, Any] = {
+            "page": page,
+            "perPage": min(per_page, 20),
+            "keyword": variants[0],
+            "tabId": tab_id,
+        }
         if subject_type is not None:
             body["subjectType"] = subject_type
         resp = self._request("POST", path, params=params, json_data=body)
-        return resp.json()
+        payload = resp.json()
+
+        if len(variants) > 1:
+            body2 = dict(body, keyword=variants[1])
+            try:
+                p2 = self._request("POST", path, params=params, json_data=body2).json()
+                r1 = payload.get("data", {}).get("results") or []
+                r2 = p2.get("data", {}).get("results") or []
+                if r1 and r2 and isinstance(r1[0], dict) and isinstance(r2[0], dict):
+                    s1 = r1[0].get("subjects") or []
+                    s2 = r2[0].get("subjects") or []
+                    seen = {str(x.get("subjectId") or x.get("id")) for x in s1}
+                    for x in s2:
+                        sid = str(x.get("subjectId") or x.get("id"))
+                        if sid not in seen:
+                            seen.add(sid)
+                            s1.append(x)
+                    r1[0]["subjects"] = s1
+            except Exception:
+                pass
+        return payload
 
     def get_subject_detail(self, subject_id: str) -> Dict[str, Any]:
         """Fetch movie / series detail by subject ID."""

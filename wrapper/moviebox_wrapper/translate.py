@@ -95,6 +95,27 @@ def find_lists(data: Any) -> List[List[Dict[str, Any]]]:
     return found
 
 
+def _is_safe_cinema_subject(subj: Dict[str, Any]) -> bool:
+    if not isinstance(subj, dict):
+        return False
+    stype = subj.get("subjectType") or subj.get("type")
+    if stype in (5, 6, 7, 9):
+        return False
+    if subj.get("isAdult") == 1 or subj.get("adult") is True:
+        return False
+    extra = subj.get("extra") if isinstance(subj.get("extra"), dict) else {}
+    title = str(subj.get("title") or subj.get("name") or "")
+    genre = str(subj.get("genre") or extra.get("genre") or "")
+    corner = str(subj.get("corner") or extra.get("corner") or "")
+    desc = str(subj.get("description") or subj.get("desc") or "")
+    meta = f"{title} {genre} {corner}".lower()
+    if any(k in meta or k in desc.lower() for k in ("erotic", "aiadult", "18+", "hentai", "porn", "nsfw", "onlyfans", "softcore")):
+        return False
+    if re.search(r"\b(sex|xxx|xx|nude|ecchi|uncensored|adult)\b", meta):
+        return False
+    return True
+
+
 def _extract_section_subjects(items_list: list[Any]) -> list[Dict[str, Any]]:
     items: list[Dict[str, Any]] = []
     seen_ids: set[str] = set()
@@ -105,6 +126,8 @@ def _extract_section_subjects(items_list: list[Any]) -> list[Dict[str, Any]]:
         if not isinstance(subjects, list):
             continue
         for subj in subjects:
+            if not _is_safe_cinema_subject(subj):
+                continue
             norm = normalize_title_item(subj)
             sid = norm.get("id")
             if sid and sid not in seen_ids:
@@ -116,7 +139,7 @@ def _extract_section_subjects(items_list: list[Any]) -> list[Dict[str, Any]]:
 def _fallback_search_items(payload: Any) -> list[Dict[str, Any]]:
     lists = find_lists(payload)
     for lst in lists:
-        scored = [normalize_title_item(i) for i in lst]
+        scored = [normalize_title_item(i) for i in lst if _is_safe_cinema_subject(i)]
         if scored and (scored[0].get("title") or scored[0].get("id")):
             return scored
     return []
@@ -135,8 +158,10 @@ def _extract_total(payload: Any) -> Optional[int]:
 def normalize_search(payload: Any) -> Dict[str, Any]:
     data_node = payload.get("data") if isinstance(payload, dict) else payload
     items: list[Dict[str, Any]] = []
-    if isinstance(data_node, dict) and isinstance(data_node.get("items"), list):
-        items = _extract_section_subjects(data_node["items"])
+    if isinstance(data_node, dict):
+        sections = data_node.get("results") or data_node.get("items")
+        if isinstance(sections, list):
+            items = _extract_section_subjects(sections)
 
     if not items:
         items = _fallback_search_items(payload)

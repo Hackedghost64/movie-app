@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import asynccontextmanager
 from typing import Any, Dict, Optional
 
@@ -205,11 +206,13 @@ def search(q: str = Query(min_length=1),
            page: int = 1, per_page: int = 20, type: Optional[int] = None,
            debug_raw: bool = False):
     ep = Endpoints(state["store"].data["endpoints"]).get("search_v2")
-    body = {"page": page, "perPage": per_page, "keyword": q}
+    tab_id = {1: "Movie", 2: "TV"}.get(type, "MovieTV")
+    spaced = " ".join(re.sub(r"[-_]+", " ", q).split()).strip() or q.strip()
+    body = {"page": page, "perPage": min(per_page, 20), "keyword": spaced, "tabId": tab_id}
     if type is not None:
         body["subjectType"] = type
     try:
-        res = _call("search", f"search:{q}:{page}:{per_page}:{type}",
+        res = _call("search", f"search:{spaced}:{page}:{per_page}:{type}:{tab_id}",
                     lambda: state["client"].request(ep, json_body=body), debug_raw)
     except UpstreamAuthError as exc:
         return _err(502, "UPSTREAM_AUTH_REJECTED", str(exc))

@@ -15,6 +15,7 @@ import com.kinobox.movie.data.local.WatchlistDao
 import com.kinobox.movie.data.local.WatchlistEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -52,6 +53,10 @@ class KinoRepository(
 
     @Volatile
     private var feedLoadedOnce = false
+    @Volatile
+    private var homeLoadJob: Job? = null
+    @Volatile
+    private var suggestionsJob: Job? = null
 
     val watchlistFlow: Flow<List<WatchlistEntity>> = watchlistDao.observeAll()
     val feedbackFlow: Flow<List<FeedbackEntity>> = feedbackDao.observeAll()
@@ -88,10 +93,13 @@ class KinoRepository(
 
     fun ensureHomeLoaded(forceRefresh: Boolean = false) {
         if (feedLoadedOnce && !forceRefresh && _homeFeed.value != null) return
-        scope.launch {
+        if (homeLoadJob?.isActive == true && !forceRefresh) return
+        homeLoadJob?.cancel()
+        homeLoadJob = scope.launch {
             // 1. Read Room disk cache first (< 30ms cold start!)
             if (_homeFeed.value == null) {
                 val cached = cacheDao.getFeed("home_tab_2")?.let { FeedCacheSerializer.fromJson(it.payloadJson) }
+                    ?: cacheDao.getFeed("home_tab_1")?.let { FeedCacheSerializer.fromJson(it.payloadJson)?.let(::sanitizeCachedFeed) }
                 if (cached != null && (cached.hero != null || cached.sections.isNotEmpty())) {
                     _homeFeed.value = cached
                     _isHomeLoading.value = false
@@ -100,10 +108,26 @@ class KinoRepository(
                 }
             }
 
-            // 2. Refresh live feed in background
+            // 2. If cold start has no disk cache, race fast search-rank/v2 (~0.4s) so user isn't stuck on skeleton
+            val fastFallbackJob = if (_homeFeed.value == null) {
+                launch {
+                    runCatching { api.getTrendingSuggestions() }.getOrNull()?.let { fastItems ->
+                        if (_homeFeed.value == null && fastItems.isNotEmpty()) {
+                            _homeFeed.value = HomeFeed(
+                                hero = fastItems.firstOrNull(),
+                                sections = listOf(com.kinobox.movie.data.api.HomeSection("Trending Now", fastItems))
+                            )
+                            _isHomeLoading.value = false
+                        }
+                    }
+                }
+            } else null
+
+            // 3. Refresh full live feed in background
             _homeError.value = null
             try {
                 val fresh = api.getHomeTab(tabId = 1, version = "0")
+                fastFallbackJob?.cancel()
                 _homeFeed.value = fresh
                 feedLoadedOnce = true
                 cacheDao.upsertFeed(
@@ -129,9 +153,23 @@ class KinoRepository(
         }
     }
 
+    private fun sanitizeCachedFeed(feed: HomeFeed): HomeFeed {
+        fun isClean(item: SubjectItem): Boolean {
+            if (item.subjectType == 7) return false
+            val text = "${item.title} ${item.genre}".lowercase()
+            return !Regex("(erotic|aiadult|18\\+|hentai|porn|nsfw|onlyfans|softcore|\\b(sex|xxx|xx|nude|ecchi|adult)\\b)").containsMatchIn(text)
+        }
+        val cleanSections = feed.sections.mapNotNull { sec ->
+            val items = sec.items.filter(::isClean)
+            if (items.isEmpty()) null else sec.copy(items = items)
+        }
+        val cleanHero = feed.hero?.takeIf(::isClean) ?: cleanSections.firstOrNull()?.items?.firstOrNull()
+        return HomeFeed(hero = cleanHero, sections = cleanSections)
+    }
+
     fun ensureSuggestionsLoaded() {
-        if (_suggestions.value.isNotEmpty()) return
-        scope.launch {
+        if (_suggestions.value.isNotEmpty() || suggestionsJob?.isActive == true) return
+        suggestionsJob = scope.launch {
             val cachedLocal = cacheDao.getRecentSubjects().map { it.toSubjectItem() }
             if (cachedLocal.isNotEmpty() && _suggestions.value.isEmpty()) {
                 _suggestions.value = cachedLocal

@@ -19,11 +19,22 @@ if [[ -n "$PREFIX" && -d "$PREFIX" ]] || [[ -d "/data/data/com.termux" ]]; then
 fi
 
 if [[ -f "$DIR/wrapper/pyproject.toml" ]]; then
-  echo "Installing mbx from local checkout ($DIR/wrapper)..."
-  $PIP_CMD install $USER_FLAG --no-build-isolation "$DIR/wrapper"
+  echo "Installing mbx gateway & screenplay CLI from local checkout ($DIR)..."
+  $PIP_CMD install $USER_FLAG --no-build-isolation --no-deps --force-reinstall "$DIR/wrapper"
 else
   echo "Installing mbx from GitHub ($REPO_URL)..."
   $PIP_CMD install $USER_FLAG "git+${REPO_URL}#subdirectory=wrapper"
+fi
+
+BIN_DIR="$HOME/.local/bin"
+if [[ -n "$PREFIX" && -d "$PREFIX/bin" ]]; then
+  BIN_DIR="$PREFIX/bin"
+fi
+mkdir -p "$BIN_DIR"
+if [[ -f "$DIR/cli.py" ]]; then
+  chmod +x "$DIR/cli.py"
+  ln -sf "$DIR/cli.py" "$BIN_DIR/screenplay"
+  ln -sf "$DIR/cli.py" "$BIN_DIR/screenplay-cli"
 fi
 
 echo ""

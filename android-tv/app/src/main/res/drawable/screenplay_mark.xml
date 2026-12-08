@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Screenplay: Geometric Sliced Play-Prism Emblem (no letterform) -->
+    <!-- Left crimson bevel -->
+    <path
+        android:fillColor="#E50914"
+        android:pathData="M31,24 L49,33 L49,75 L31,84 Z" />
+    <!-- Subtle crimson edge highlight -->
+    <path
+        android:fillColor="#FF3B30"
+        android:pathData="M45,31 L49,33 L49,75 L45,77 Z" />
+    <!-- Right ivory-to-gold play apex -->
+    <path
+        android:fillColor="#F3EFE6"
+        android:pathData="M53,35 L80,54 L53,73 Z" />
+    <!-- Gold lower facet -->
+    <path
+        android:fillColor="#E8B84B"
+        android:pathData="M53,54 L80,54 L53,73 Z" />
+</vector>

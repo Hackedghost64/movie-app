@@ -65,3 +65,10 @@ android/.kotlin/
 android/build/
 android/app/build/
 android/local.properties
+
+# Native Android TV (Jetpack Compose)
+android-tv/.gradle/
+android-tv/.kotlin/
+android-tv/build/
+android-tv/app/build/
+android-tv/local.properties

@@ -202,9 +202,6 @@ private fun KinoNavigationRoot(app: KinoApp) {
                                         val ep = latest?.episode ?: if (hero.isSeries) 1 else 0
                                         val encTitle = Uri.encode(hero.title)
                                         val encCover = Uri.encode(hero.coverUrl)
-                                        navController.navigate("detail/${hero.subjectId}") {
-                                            launchSingleTop = true
-                                        }
                                         navController.navigate(
                                             "player/${hero.subjectId}?title=$encTitle&cover=$encCover" +
                                                 "&type=${hero.subjectType}&se=$se&ep=$ep"
@@ -214,9 +211,6 @@ private fun KinoNavigationRoot(app: KinoApp) {
                                 onResumePlayback = { progress ->
                                     val encTitle = Uri.encode(progress.title)
                                     val encCover = Uri.encode(progress.coverUrl)
-                                    navController.navigate("detail/${progress.subjectId}") {
-                                        launchSingleTop = true
-                                    }
                                     navController.navigate(
                                         "player/${progress.subjectId}?title=$encTitle&cover=$encCover" +
                                             "&type=${progress.subjectType}&se=${progress.season}&ep=${progress.episode}"

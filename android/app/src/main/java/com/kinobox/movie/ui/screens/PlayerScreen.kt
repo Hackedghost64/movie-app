@@ -96,7 +96,9 @@ import androidx.media3.session.MediaSession
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -191,6 +193,8 @@ fun PlayerScreen(
     var streamUrl by remember { mutableStateOf<String?>(null) }
     var availableStreams by remember { mutableStateOf<List<StreamSource>>(emptyList()) }
     var selectedStream by remember { mutableStateOf<StreamSource?>(null) }
+    var failedStreamUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var reloadNonce by remember { mutableIntStateOf(0) }
     var resolutionLabel by remember { mutableStateOf(if (!downloadId.isNullOrBlank()) "OFFLINE" else "AUTO") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -216,11 +220,16 @@ fun PlayerScreen(
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .setUsage(C.USAGE_MEDIA)
             .build()
+        val loadControl = DefaultLoadControl.Builder()
+            .setBackBuffer(60_000, true)
+            .build()
         ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
             .apply {
+                setSeekParameters(SeekParameters.CLOSEST_SYNC)
                 playWhenReady = true
             }
     }
@@ -334,6 +343,8 @@ fun PlayerScreen(
         streamUrl = source.url
         selectedStream = source
         resolutionLabel = source.resolution.ifBlank { "AUTO" }
+        errorMsg = null
+        isBuffering = true
         val headers = mutableMapOf(
             "User-Agent" to MovieBoxConstants.USER_AGENT,
             "Referer" to "${MovieBoxConstants.H5_BASE_URL}/"
@@ -349,6 +360,7 @@ fun PlayerScreen(
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val mediaSource = DefaultMediaSourceFactory(dataSourceFactory)
             .createMediaSource(buildMediaItem(Uri.parse(source.url)))
+        exoPlayer.playWhenReady = true
         exoPlayer.setMediaSource(mediaSource)
         exoPlayer.prepare()
         if (seekPositionMs > 0L) {
@@ -399,8 +411,11 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(subjectId, activeSeason, activeEpisode, activeDownloadId) {
+    LaunchedEffect(subjectId, activeSeason, activeEpisode, activeDownloadId, reloadNonce) {
         autoAdvanceCountdown = null
+        failedStreamUrls = emptySet()
+        errorMsg = null
+        isBuffering = true
         val saved = watchProgressDao.getByKey(progressKey)
         val resumeMs = saved?.positionMs ?: 0L
         var offlineFile: File? = null
@@ -504,6 +519,17 @@ fun PlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                val cur = selectedStream
+                if (cur != null) {
+                    val updatedFailed = failedStreamUrls + cur.url
+                    failedStreamUrls = updatedFailed
+                    val fallback = availableStreams.firstOrNull { it.url !in updatedFailed }
+                    if (fallback != null) {
+                        val resumeAt = exoPlayer.currentPosition.coerceAtLeast(positionMs)
+                        loadOnlineStream(fallback, resumeAt)
+                        return
+                    }
+                }
                 isBuffering = false
                 val typedCode = when (error.errorCode) {
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> KinoErrorCode.ERR_NET_OFFLINE
@@ -614,9 +640,21 @@ fun PlayerScreen(
                 modifier = Modifier
                     .align(Alignment.Center)
                     .padding(24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Text(text = msg, style = KinoTypography.bodyMedium, color = KinoSignal)
+                Surface(
+                    onClick = { reloadNonce++ },
+                    shape = KinoSquircleShape(8.dp),
+                    color = KinoIvory
+                ) {
+                    Text(
+                        text = "Retry",
+                        style = KinoTypography.labelLarge.copy(color = Color.Black),
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
+                    )
+                }
             }
         }
 

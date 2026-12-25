@@ -38,6 +38,30 @@ def _b64u_dec(text: str) -> bytes:
     return base64.urlsafe_b64decode(padded)
 
 
+_BASE62_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def encode_subject_id_to_detail_path(subject_id: str | int) -> str:
+    """Deterministically encode numeric `subjectId` to canonical little-endian Base62 `detailPath`.
+
+    MovieBox H5 `play/v2` keys resources by the trailing little-endian Base62
+    token of `detailPath` (e.g. `6391474290696802080` -> `video-e1BOR6f19C7`).
+    Computing this offline avoids 404s on `/wefeed-h5api-bff/detail` for
+    regional / `requireMemberType=1` subjects where mobile `detailUrl` is empty.
+    """
+    raw = str(subject_id or "").strip()
+    if not raw.isdigit():
+        return ""
+    n = int(raw)
+    if n <= 0:
+        return ""
+    out: list[str] = []
+    while n > 0:
+        n, r = divmod(n, 62)
+        out.append(_BASE62_ALPHABET[r])
+    return "video-" + "".join(out)
+
+
 def extract_detail_path(node: Any) -> str:
     """Extract `detailPath` slug from a subject dict, subject_get payload, or detailUrl."""
     if not isinstance(node, dict):
@@ -248,10 +272,13 @@ class H5PlayClient:
         return {"streams": [], "hasResource": False}
 
     def get_detail_path(self, subject_id: str) -> str:
-        """Fetch canonical `detailPath` from `/wefeed-h5api-bff/detail` (with mirror fallback)."""
+        """Resolve `detailPath` deterministically offline, falling back to `/wefeed-h5api-bff/detail`."""
         sid = str(subject_id).strip()
         if not sid:
             return ""
+        synthetic = encode_subject_id_to_detail_path(sid)
+        if synthetic:
+            return synthetic
         bases = [self.base_url]
         mirror = "https://h5-api.aoneroom.com"
         if self.base_url.rstrip("/") != mirror:

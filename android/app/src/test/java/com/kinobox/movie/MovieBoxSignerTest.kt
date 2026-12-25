@@ -70,14 +70,35 @@ class MovieBoxSignerTest {
     @Test
     fun generateClientInfo_matchesPython() {
         val info = MovieBoxSigner.generateClientInfo("deadbeef1234")
-        val expected = """{"package_name":"com.community.oneroom","version_name":"4.0.04.1127.03","version_code":50020139,"os":"android","os_version":"14","device_id":"deadbeef1234","install_store":"google_play","brand":"Google","model":"Pixel 8 Pro","system_language":"en","net":"WIFI","region":"US","timezone":"America/New_York","sp_code":"0"}"""
+        val expected = """{"package_name":"com.community.oneroom","version_name":"4.0.05.1217.03","version_code":50020142,"os":"android","os_version":"14","device_id":"deadbeef1234","install_store":"google_play","brand":"Google","model":"Pixel 8 Pro","system_language":"en","net":"WIFI","region":"US","timezone":"America/New_York","sp_code":"0"}"""
         assertEquals(expected, info)
+    }
+
+    @Test
+    fun encodeSubjectIdToDetailPath_matchesLiveLittleEndianBase62() {
+        assertEquals("video-e1BOR6f19C7", MovieBoxApi.encodeSubjectIdToDetailPath("6391474290696802080"))
+        assertEquals("video-scvPmbJTca1", MovieBoxApi.encodeSubjectIdToDetailPath("977486567826752424"))
+        assertEquals("video-MqZKEJMxTN7", MovieBoxApi.encodeSubjectIdToDetailPath("6550540489174007904"))
+        assertEquals("video-ksfGzr62U31", MovieBoxApi.encodeSubjectIdToDetailPath("892145080713338392"))
+        assertEquals("video-gSTz8SqQH14", MovieBoxApi.encodeSubjectIdToDetailPath("3380307824923362856"))
+        assertEquals("video-0MuKFeTW5R", MovieBoxApi.encodeSubjectIdToDetailPath("718764678582780728"))
+        assertEquals("", MovieBoxApi.encodeSubjectIdToDetailPath(""))
+        assertEquals("", MovieBoxApi.encodeSubjectIdToDetailPath("not-a-number"))
     }
 
     @Test
     fun decoyChecks_rejectUpdateClipAndAcceptRealStream() {
         assertTrue(MovieBoxApi.isDecoyUrl("https://macdn.aoneroom.com/other/2026/10/10/80da52722ee7de7a4303290af6783424.mp4"))
         assertTrue(MovieBoxApi.isShortDecoyClip("https://cdn.aoneroom.com/update.mp4", 23, 824720L))
+        // Spoofed duration=4374 on /resource with decoy byte size 824720 must still be rejected
+        assertTrue(MovieBoxApi.isShortDecoyClip("https://unknown-cdn.example.com/clip.mp4", 4374, 824720L))
+        // Unknown CDN short 23s clip with 0 reported size must still be rejected
+        assertTrue(MovieBoxApi.isShortDecoyClip("https://unknown-cdn.example.com/clip.mp4", 23, 0L))
+        // Scraper HTML / dead non-CDN links in resourceDetectors must be rejected
+        assertFalse(MovieBoxApi.isValidMediaUrl("https://www.fzmovies.cms/movie-Scene_hi_1080P.html/season-0/episode-0"))
+        assertFalse(MovieBoxApi.isValidMediaUrl("https://new.pikahd.co/9659aae7/Movie.mkv"))
+        // Real hakunaymatata CDN streams (even with /vegamovies/ path folder) must be accepted
+        assertTrue(MovieBoxApi.isValidMediaUrl("https://bcdnxw5.hakunaymatata.com/vegamovies/eef25f4de036ee6a.mp4?sign=abc"))
         assertFalse(MovieBoxApi.isDecoyUrl("https://bcdnxw5.hakunaymatata.com/resource/c69f69fb.mp4?sign=abc"))
         assertFalse(MovieBoxApi.isShortDecoyClip("https://bcdnxw5.hakunaymatata.com/resource/c69f69fb.mp4", 1465, 324115465L))
     }

@@ -18,9 +18,8 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +31,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import androidx.core.content.ContextCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.navigation.NavType
@@ -123,18 +124,11 @@ private fun ScreenplayTvRoot(app: KinoApp) {
             popExitTransition = { fadeOut(tween(150, easing = FastOutSlowInEasing)) }
         ) {
             composable("tv_tabs") {
-                Row(modifier = Modifier.fillMaxSize()) {
-                    TvNavigationRail(
-                        selectedTab = selectedTab,
-                        onSelectTab = { selectedTab = it },
-                        railFocusRequester = railFocusRequester,
-                        contentFocusRequester = contentFocusRequester
-                    )
-
+                Box(modifier = Modifier.fillMaxSize()) {
                     Box(
                         modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
+                            .fillMaxSize()
+                            .padding(start = 76.dp)
                             .focusProperties { left = railFocusRequester }
                     ) {
                         when (selectedTab) {
@@ -160,9 +154,6 @@ private fun ScreenplayTvRoot(app: KinoApp) {
                                         val ep = latest?.episode ?: if (item.isSeries) 1 else 0
                                         val encTitle = Uri.encode(item.title)
                                         val encCover = Uri.encode(item.coverUrl)
-                                        navController.navigate("detail/${item.subjectId}") {
-                                            launchSingleTop = true
-                                        }
                                         navController.navigate(
                                             "player/${item.subjectId}?title=$encTitle&cover=$encCover" +
                                                 "&type=${item.subjectType}&se=$se&ep=$ep"
@@ -172,9 +163,6 @@ private fun ScreenplayTvRoot(app: KinoApp) {
                                 onResumePlayback = { progress ->
                                     val encTitle = Uri.encode(progress.title)
                                     val encCover = Uri.encode(progress.coverUrl)
-                                    navController.navigate("detail/${progress.subjectId}") {
-                                        launchSingleTop = true
-                                    }
                                     navController.navigate(
                                         "player/${progress.subjectId}?title=$encTitle&cover=$encCover" +
                                             "&type=${progress.subjectType}&se=${progress.season}&ep=${progress.episode}"
@@ -191,9 +179,6 @@ private fun ScreenplayTvRoot(app: KinoApp) {
                                 onPlaySubject = { item ->
                                     val encTitle = Uri.encode(item.title)
                                     val encCover = Uri.encode(item.coverUrl)
-                                    navController.navigate("detail/${item.subjectId}") {
-                                        launchSingleTop = true
-                                    }
                                     navController.navigate(
                                         "player/${item.subjectId}?title=$encTitle&cover=$encCover" +
                                             "&type=${item.subjectType}&se=0&ep=0"
@@ -217,9 +202,6 @@ private fun ScreenplayTvRoot(app: KinoApp) {
                                         val ep = latest?.episode ?: 1
                                         val encTitle = Uri.encode(item.title)
                                         val encCover = Uri.encode(item.coverUrl)
-                                        navController.navigate("detail/${item.subjectId}") {
-                                            launchSingleTop = true
-                                        }
                                         navController.navigate(
                                             "player/${item.subjectId}?title=$encTitle&cover=$encCover" +
                                                 "&type=${item.subjectType}&se=$se&ep=$ep"
@@ -257,6 +239,14 @@ private fun ScreenplayTvRoot(app: KinoApp) {
                             )
                         }
                     }
+
+                    TvNavigationRail(
+                        selectedTab = selectedTab,
+                        onSelectTab = { selectedTab = it },
+                        railFocusRequester = railFocusRequester,
+                        contentFocusRequester = contentFocusRequester,
+                        modifier = Modifier.zIndex(10f)
+                    )
                 }
             }
 

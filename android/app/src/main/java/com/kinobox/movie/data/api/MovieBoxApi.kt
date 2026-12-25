@@ -13,8 +13,10 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import java.io.IOException
+import java.math.BigInteger
 import java.net.ConnectException
 import java.net.SocketTimeoutException
+import java.net.URI
 import java.net.URLEncoder
 import java.net.UnknownHostException
 import java.nio.charset.StandardCharsets
@@ -437,7 +439,13 @@ class MovieBoxApi(
 
     private fun resolveDetailPath(subjectId: String): String {
         detailPathCache[subjectId]?.takeIf { it.isNotBlank() }?.let { return it }
-        // Primary: H5 /wefeed-h5api-bff/detail (mobile /subject-api/get no longer populates detailUrl)
+        // Primary: deterministic offline little-endian Base62 synthesis (0 ms, immune to H5 /detail 404s on vip/regional titles)
+        val synthetic = encodeSubjectIdToDetailPath(subjectId)
+        if (synthetic.isNotBlank()) {
+            detailPathCache[subjectId] = synthetic
+            return synthetic
+        }
+        // Secondary: H5 /wefeed-h5api-bff/detail
         for (h5 in listOf(h5Play, h5PlayMirror)) {
             val h5Dp = runCatching { h5.getDetailPath(subjectId) }.getOrNull().orEmpty()
             if (h5Dp.isNotBlank()) {
@@ -520,6 +528,17 @@ class MovieBoxApi(
             if (season == 0) {
                 val epRetry = if (episode == 0) 1 else episode
                 tryH5PlayInfo(subjectId, 1, epRetry, detailPath)?.let { return@withContext it }
+            } else if (episode == 0) {
+                tryH5PlayInfo(subjectId, season, 1, detailPath)?.let { return@withContext it }
+            } else if (season == 1 && episode == 1) {
+                tryH5PlayInfo(subjectId, 0, 0, detailPath)?.let { return@withContext it }
+                // Long-running series whose first available season is > 1 (e.g. S14..S20)
+                val seasons = runCatching { getSeasonInfo(subjectId) }.getOrNull().orEmpty()
+                for (sInfo in seasons) {
+                    if (sInfo.seasonNumber <= 1) continue
+                    val firstEp = sInfo.episodes.firstOrNull()?.episode ?: 1
+                    tryH5PlayInfo(subjectId, sInfo.seasonNumber, firstEp, detailPath)?.let { return@withContext it }
+                }
             }
 
             // Secondary: mobile /play-info (filtered strictly against update-decoy MP4s)
@@ -724,13 +743,14 @@ class MovieBoxApi(
                 }
             }
             val detLink = det.optString("downloadUrl").ifBlank { det.optString("resourceLink") }
-            if (isValidMediaUrl(detLink) && seen.add(detLink)) {
+            val detSize = det.optLong("firstSize", det.optLong("totalSize", 0L))
+            if (isValidMediaUrl(detLink) && !isShortDecoyClip(detLink, 0, detSize) && seen.add(detLink)) {
                 out.add(
                     StreamSource(
                         url = detLink,
                         format = guessMediaKind(detLink),
                         resolution = "720p",
-                        sizeBytes = det.optLong("firstSize", det.optLong("totalSize", 0L))
+                        sizeBytes = detSize
                     )
                 )
             }
@@ -750,10 +770,16 @@ class MovieBoxApi(
         for (i in 0 until containerList.length()) {
             val op = containerList.optJSONObject(i) ?: continue
             val sectionTitle = op.optString("title").ifBlank { "Featured" }
+            if (sectionTitle.contains("Coming Soon", ignoreCase = true) ||
+                sectionTitle.contains("Upcoming", ignoreCase = true)
+            ) {
+                continue
+            }
             val sectionItems = mutableListOf<SubjectItem>()
             val seenSectionIds = HashSet<String>()
 
             fun addUnique(item: SubjectItem) {
+                if (!item.hasResource) return
                 if (seenSectionIds.add(item.subjectId)) {
                     sectionItems.add(item)
                 }
@@ -775,7 +801,7 @@ class MovieBoxApi(
                     } else {
                         parsed
                     }
-                    if (enriched != null) {
+                    if (enriched != null && enriched.hasResource) {
                         if (hero == null) hero = enriched
                         addUnique(enriched)
                     }
@@ -786,7 +812,7 @@ class MovieBoxApi(
             val subjects = op.optJSONArray("subjects") ?: JSONArray()
             for (j in 0 until subjects.length()) {
                 val sObj = subjects.optJSONObject(j) ?: continue
-                parseSubject(sObj)?.let { item ->
+                parseSubject(sObj)?.takeIf { it.hasResource }?.let { item ->
                     if (hero == null) hero = item
                     addUnique(item)
                 }
@@ -912,7 +938,7 @@ class MovieBoxApi(
             if (rawDetailUrl.contains("/detail/")) {
                 rawDetailUrl.substringAfter("/detail/").substringBefore("?").trim('/')
             } else {
-                ""
+                encodeSubjectIdToDetailPath(id)
             }
         }
         if (parsedDetailPath.isNotBlank()) {
@@ -1120,11 +1146,43 @@ class MovieBoxApi(
     }
 
     companion object {
+        private const val BASE62_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+        private val BASE62_RADIX = BigInteger.valueOf(62L)
+        private val SCRAPER_NON_CDN_HOSTS = listOf(
+            "fzmovies.",
+            "vegamovies.",
+            "pikahd.",
+            "mkvcinemas.",
+            "1tamilmv.",
+            "onetamilmv.",
+            "mlwbd.",
+            "ailok.pe"
+        )
+
+        fun encodeSubjectIdToDetailPath(subjectId: String?): String {
+            val raw = subjectId?.trim().orEmpty()
+            if (raw.isEmpty() || !raw.all { it.isDigit() }) return ""
+            var n = raw.toBigIntegerOrNull() ?: return ""
+            if (n <= BigInteger.ZERO) return ""
+            val sb = StringBuilder()
+            while (n > BigInteger.ZERO) {
+                val qr = n.divideAndRemainder(BASE62_RADIX)
+                sb.append(BASE62_ALPHABET[qr[1].toInt()])
+                n = qr[0]
+            }
+            return "video-$sb"
+        }
+
         fun isShortDecoyClip(url: String?, durationSec: Int, sizeBytes: Long): Boolean {
             if (url.isNullOrBlank()) return false
+            if (isDecoyUrl(url)) return true
             val u = url.lowercase()
-            return u.contains(".mp4") &&
-                durationSec in 1..35 && sizeBytes in 1L..2_500_000L
+            val isDirectFile = u.contains(".mp4") || u.contains(".mkv")
+            if (!isDirectFile) return false
+            if (sizeBytes == 824_720L) return true
+            if (durationSec in 1..45) return true
+            if (sizeBytes in 1L..5_000_000L) return true
+            return false
         }
 
         fun isDecoyUrl(url: String?): Boolean {
@@ -1140,7 +1198,9 @@ class MovieBoxApi(
                 u.contains("dummy") ||
                 u.contains("decoy") ||
                 u.contains("update_app") ||
-                u.contains("app_update")
+                u.contains("app_update") ||
+                u.contains("discontinued") ||
+                u.contains("version_legacy")
             ) {
                 return true
             }
@@ -1153,14 +1213,23 @@ class MovieBoxApi(
         fun isValidMediaUrl(url: String?): Boolean {
             if (url.isNullOrBlank()) return false
             if (isDecoyUrl(url)) return false
-            val lower = url.lowercase()
-            if (lower.contains("ailok.pe") || lower.contains("/info/")) return false
+            val lower = url.trim().lowercase()
             if (!lower.startsWith("http://") && !lower.startsWith("https://")) return false
+            if (lower.contains("ailok.pe") || lower.contains("/info/") ||
+                lower.contains(".html") || lower.contains(".htm")
+            ) {
+                return false
+            }
+            val host = runCatching { URI(url.trim()).host?.lowercase().orEmpty() }.getOrDefault("")
+            if (host.isNotEmpty() && SCRAPER_NON_CDN_HOSTS.any { host.contains(it) }) {
+                return false
+            }
             val hasExt = lower.contains(".mp4") || lower.contains(".m3u8") ||
                 lower.contains(".mpd") || lower.contains(".m4s") || lower.contains(".mkv")
-            val hasCdn = lower.contains("aoneroom.com") || lower.contains("hakunaymatata.com") ||
-                lower.contains("akamaized.net") || lower.contains("aliyuncs.com") ||
-                lower.contains("cloudcdn.net") || lower.contains("cloudfront.net")
+            val hasCdn = host.endsWith("hakunaymatata.com") || host.endsWith("akamaized.net") ||
+                host.endsWith("aliyuncs.com") || host.endsWith("cloudcdn.net") ||
+                host.endsWith("cloudfront.net") || host.endsWith("moviecdn.net") ||
+                host.endsWith("aoneroom.com")
             return hasExt || hasCdn
         }
 

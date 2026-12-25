@@ -21,8 +21,24 @@ logger = logging.getLogger(__name__)
 GATEWAY_SECRET_ONLINE = "76iRl07s0xSN9jqmEWAt79EBJZulIQIsV64FZr2O"
 DEFAULT_API_HOST = "https://api6.aoneroom.com"
 APP_PACKAGE = "com.community.oneroom"
-APP_VERSION = "4.0.04.1127.03"
-APP_VERSION_CODE = 50020139
+APP_VERSION = "4.0.05.1217.03"
+APP_VERSION_CODE = 50020142
+_BASE62_ALPHABET = "0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
+
+
+def encode_subject_id_to_detail_path(subject_id: str | int) -> str:
+    """Deterministically encode numeric `subjectId` to little-endian Base62 `detailPath`."""
+    raw = str(subject_id or "").strip()
+    if not raw.isdigit():
+        return ""
+    n = int(raw)
+    if n <= 0:
+        return ""
+    out = []
+    while n > 0:
+        n, r = divmod(n, 62)
+        out.append(_BASE62_ALPHABET[r])
+    return "video-" + "".join(out)
 
 
 def generate_device_id() -> str:
@@ -199,12 +215,24 @@ class MovieBoxClient:
         url = str(st.get("url") or st.get("resourceLink") or st.get("downloadUrl") or "").lower()
         if not url:
             return True
-        if any(p in url for p in ("80da52722ee7de7a4303290af6783424", "b164fbfb4347792950bdfbfb563d39d9", "/other/", "/upgrade/", "/notice/", "macdn.aoneroom.com", "update_app", "app_update")):
-            return not bool(st.get("signCookie"))
-        if ".mp4" in url:
+        has_cookie = bool(st.get("signCookie"))
+        if any(p in url for p in (
+            "80da52722ee7de7a434303290af6783424",
+            "80da52722ee7de7a4303290af6783424",
+            "b164fbfb4347792950bdfbfb563d39d9",
+            "/other/", "/upgrade/", "/notice/",
+            "macdn.aoneroom.com", "aoneroom.com/other",
+            "update_app", "app_update", "dummy", "decoy", "discontinued",
+        )):
+            return not has_cookie
+        if "aoneroom.com" in url and (url.endswith(".mp4") or ".mp4?" in url):
+            return not has_cookie
+        if ".mp4" in url or ".mkv" in url:
             try:
-                if 0 < int(st.get("duration") or 0) <= 35 and 0 < int(st.get("size") or 0) <= 2_500_000:
-                    return not bool(st.get("signCookie"))
+                dur = int(st.get("duration") or 0)
+                sz = int(st.get("size") or 0)
+                if sz == 824720 or (0 < dur <= 45) or (0 < sz <= 5_000_000):
+                    return not has_cookie
             except (TypeError, ValueError):
                 pass
         return False
@@ -411,7 +439,13 @@ class MovieBoxClient:
     ) -> Dict[str, Any]:
         """Fetch genuine playable streams via H5 encrypted play/v2 (with mobile fallback)."""
         sid = str(subject_id)
-        dp = (detail_path or "").strip() or self._detail_path_cache.get(sid, "")
+        dp = (
+            (detail_path or "").strip()
+            or self._detail_path_cache.get(sid, "")
+            or encode_subject_id_to_detail_path(sid)
+        )
+        if dp:
+            self._detail_path_cache[sid] = dp
         h5_client = self._get_h5_client()
         if not dp:
             try:
@@ -428,18 +462,49 @@ class MovieBoxClient:
                 logger.debug("Detail lookup for detailPath failed: %s", exc)
 
         if dp:
-            try:
-                h5_data = h5_client.get_play_v2(
-                    sid, season=season, episode=episode, detail_path=dp
-                )
-                h5_streams = [
-                    s for s in (h5_data.get("streams") or [])
-                    if isinstance(s, dict) and not self._is_decoy_stream(s)
-                ]
-                if h5_streams:
-                    return {"code": 0, "message": "ok", "data": h5_data}
-            except Exception as exc:
-                logger.debug("H5 play/v2 failed for %s: %s", sid, exc)
+            candidates = [(season, episode)]
+            if season == 0:
+                candidates.append((1, 1 if episode == 0 else episode))
+            elif season > 0 and episode == 0:
+                candidates.append((season, 1))
+            elif season == 1 and episode == 1:
+                candidates.append((0, 0))
+
+            for se_try, ep_try in candidates:
+                try:
+                    h5_data = h5_client.get_play_v2(
+                        sid, season=se_try, episode=ep_try, detail_path=dp
+                    )
+                    h5_streams = [
+                        s for s in (h5_data.get("streams") or [])
+                        if isinstance(s, dict) and not self._is_decoy_stream(s)
+                    ]
+                    if h5_streams:
+                        h5_data = dict(h5_data, streams=h5_streams)
+                        return {"code": 0, "message": "ok", "data": h5_data}
+                except Exception as exc:
+                    logger.debug("H5 play/v2 failed for %s (%s/%s): %s", sid, se_try, ep_try, exc)
+
+            # Series starting at season > 1 (e.g. long-running shows starting at S14)
+            if season == 1 and episode == 1:
+                try:
+                    si = (self.get_season_info(sid).get("data") or {}).get("seasons") or []
+                    for s_obj in si:
+                        se_num = int(s_obj.get("se") or 0)
+                        if se_num <= 1:
+                            continue
+                        all_ep = str(s_obj.get("allEp") or "")
+                        first_ep = int(all_ep.split(",")[0]) if all_ep and all_ep.split(",")[0].isdigit() else 1
+                        h5_data = h5_client.get_play_v2(sid, season=se_num, episode=first_ep, detail_path=dp)
+                        h5_streams = [
+                            s for s in (h5_data.get("streams") or [])
+                            if isinstance(s, dict) and not self._is_decoy_stream(s)
+                        ]
+                        if h5_streams:
+                            h5_data = dict(h5_data, streams=h5_streams)
+                            return {"code": 0, "message": "ok", "data": h5_data}
+                except Exception as exc:
+                    logger.debug("H5 multi-season fallback failed for %s: %s", sid, exc)
 
             try:
                 dl_data = h5_client.get_download(
@@ -478,7 +543,14 @@ class MovieBoxClient:
         path = "/wefeed-mobile-bff/subject-api/play-info"
         params = {"subjectId": sid, "se": season, "ep": episode}
         resp = self._request("GET", path, params=params)
-        return resp.json()
+        payload = resp.json()
+        pdata = payload.get("data")
+        if isinstance(pdata, dict) and isinstance(pdata.get("streams"), list):
+            pdata["streams"] = [
+                s for s in pdata["streams"]
+                if isinstance(s, dict) and not self._is_decoy_stream(s)
+            ]
+        return payload
 
     def get_download_resources(
         self,

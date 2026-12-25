@@ -437,13 +437,16 @@ fun TvContinueWatchingCard(
 
     TvFocusContainer(
         modifier = modifier
-            .width(248.dp)
-            .height(142.dp),
+            .width(256.dp)
+            .height(144.dp),
         onClick = onClick,
         onMenuOrLongClick = onMenuOrLongClick,
         onFocused = onFocused,
-        shape = RoundedCornerShape(10.dp),
-        focusedScale = 1.06f
+        shape = RoundedCornerShape(6.dp),
+        focusedScale = 1.06f,
+        focusedBorderColor = Color.White,
+        unfocusedBorderColor = Color.White.copy(alpha = 0.08f),
+        focusedBorderWidth = 3.dp
     ) { isFocused ->
         Box(
             modifier = Modifier
@@ -461,12 +464,32 @@ fun TvContinueWatchingCard(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to Color.Black.copy(alpha = 0.15f),
-                            0.5f to Color.Black.copy(alpha = 0.35f),
-                            1.0f to Color(0xEB0D0D0F)
+                            0.0f to Color.Black.copy(alpha = 0.12f),
+                            0.5f to Color.Black.copy(alpha = 0.30f),
+                            1.0f to Color(0xEC0D0D0F)
                         )
                     )
             )
+
+            if (isFocused && onMenuOrLongClick != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = "Hold OK to remove",
+                        style = KinoTechMono.copy(
+                            color = Color.White.copy(alpha = 0.90f),
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                    )
+                }
+            }
 
             // Center Play Pill
             Box(

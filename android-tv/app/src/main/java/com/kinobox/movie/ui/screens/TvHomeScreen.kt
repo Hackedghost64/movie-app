@@ -1,5 +1,6 @@
 package com.kinobox.movie.ui.screens
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -28,6 +29,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
@@ -123,6 +126,8 @@ fun TvHomeScreen(
 
     var spotlightCandidate by remember(activeFilter) { mutableStateOf<SubjectItem?>(null) }
     var activeSpotlight by remember(activeFilter) { mutableStateOf<SubjectItem?>(null) }
+    var pendingRemoveProgress by remember { mutableStateOf<WatchProgressEntity?>(null) }
+    val removeDialogFocusRequester = remember { FocusRequester() }
 
     // Seed initial spotlight when feed arrives
     LaunchedEffect(heroCandidates) {
@@ -254,7 +259,7 @@ fun TvHomeScreen(
                                         )
                                     },
                                     onClick = { onResumePlayback(progress) },
-                                    onMenuOrLongClick = { onOpenDetail(progress.subjectId) }
+                                    onMenuOrLongClick = { pendingRemoveProgress = progress }
                                 )
                             }
                         }
@@ -296,6 +301,89 @@ fun TvHomeScreen(
                             }
                         }
                     }
+                }
+            }
+        }
+
+        val targetRemove = pendingRemoveProgress
+        if (targetRemove != null) {
+            BackHandler {
+                pendingRemoveProgress = null
+                runCatching { contentFocusRequester.requestFocus() }
+            }
+            LaunchedEffect(targetRemove.key) {
+                delay(40L)
+                runCatching { removeDialogFocusRequester.requestFocus() }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.78f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier
+                        .widthIn(min = 380.dp, max = 460.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF18181B))
+                        .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(12.dp))
+                        .padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Text(
+                        text = targetRemove.title,
+                        style = KinoTypography.titleLarge.copy(
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (targetRemove.season > 0) {
+                            "Season ${targetRemove.season} • Episode ${targetRemove.episode}"
+                        } else {
+                            "Continue Watching"
+                        },
+                        style = KinoTechMono.copy(color = KinoSlate, fontSize = 12.sp)
+                    )
+                    Spacer(modifier = Modifier.height(4.dp))
+                    TvHeroButton(
+                        text = "Remove from Continue Watching",
+                        icon = Icons.Rounded.Delete,
+                        isPrimary = true,
+                        onClick = {
+                            val key = targetRemove.key
+                            pendingRemoveProgress = null
+                            scope.launch {
+                                watchProgressDao.deleteByKey(key)
+                                delay(40L)
+                                runCatching { contentFocusRequester.requestFocus() }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(removeDialogFocusRequester)
+                    )
+                    TvHeroButton(
+                        text = "More Info",
+                        icon = Icons.Rounded.Info,
+                        onClick = {
+                            val id = targetRemove.subjectId
+                            pendingRemoveProgress = null
+                            onOpenDetail(id)
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    TvHeroButton(
+                        text = "Cancel",
+                        icon = Icons.Rounded.Close,
+                        onClick = {
+                            pendingRemoveProgress = null
+                            runCatching { contentFocusRequester.requestFocus() }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
             }
         }

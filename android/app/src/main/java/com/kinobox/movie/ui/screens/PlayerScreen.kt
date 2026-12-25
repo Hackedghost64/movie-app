@@ -288,7 +288,7 @@ fun PlayerScreen(
     }
 
     fun persistProgress(pos: Long, dur: Long) {
-        if (pos <= 0L) return
+        if (pos <= 0L || (dur in 1_000L..45_000L)) return
         PlayerPersistScope.launch {
             watchProgressDao.upsert(
                 WatchProgressEntity(
@@ -501,6 +501,25 @@ fun PlayerScreen(
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && activeDownloadId.isNullOrBlank()) {
+                    val dur = exoPlayer.duration
+                    if (dur in 1_000L..45_000L) {
+                        val cur = selectedStream
+                        exoPlayer.stop()
+                        if (cur != null) {
+                            val updatedFailed = failedStreamUrls + cur.url
+                            failedStreamUrls = updatedFailed
+                            val fallback = availableStreams.firstOrNull { it.url !in updatedFailed }
+                            if (fallback != null) {
+                                loadOnlineStream(fallback, 0L)
+                                return
+                            }
+                        }
+                        isBuffering = false
+                        errorMsg = "${KinoErrorCode.ERR_DECOY_ONLY.code}: Stream not available yet for this title"
+                        return
+                    }
+                }
                 isBuffering = playbackState == Player.STATE_BUFFERING ||
                     (playbackState == Player.STATE_IDLE && streamUrl == null && errorMsg == null)
                 if (playbackState == Player.STATE_ENDED && nextEpisodeTarget != null && errorMsg == null) {

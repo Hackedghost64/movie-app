@@ -108,7 +108,9 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.session.MediaSession
 import androidx.media3.ui.AspectRatioFrameLayout
@@ -230,6 +232,7 @@ fun TvPlayerScreen(
     var streamUrl by remember { mutableStateOf<String?>(null) }
     var availableStreams by remember { mutableStateOf<List<StreamSource>>(emptyList()) }
     var selectedStream by remember { mutableStateOf<StreamSource?>(null) }
+    var failedStreamUrls by remember { mutableStateOf<Set<String>>(emptySet()) }
     var resolutionLabel by remember { mutableStateOf(if (!downloadId.isNullOrBlank()) "OFFLINE" else "AUTO") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
@@ -266,11 +269,18 @@ fun TvPlayerScreen(
             .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
             .setUsage(C.USAGE_MEDIA)
             .build()
+        val loadControl = DefaultLoadControl.Builder()
+            .setBackBuffer(60_000, true)
+            .build()
         ExoPlayer.Builder(context)
+            .setLoadControl(loadControl)
             .setAudioAttributes(audioAttributes, true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-            .apply { playWhenReady = true }
+            .apply {
+                setSeekParameters(SeekParameters.CLOSEST_SYNC)
+                playWhenReady = true
+            }
     }
     val mediaSession = remember(exoPlayer) {
         MediaSession.Builder(context, exoPlayer).build()
@@ -300,7 +310,7 @@ fun TvPlayerScreen(
     }
 
     fun persistProgress(pos: Long, dur: Long) {
-        if (pos <= 0L) return
+        if (pos <= 0L || (dur in 1_000L..45_000L)) return
         TvPlayerPersistScope.launch {
             watchProgressDao.upsert(
                 WatchProgressEntity(
@@ -360,6 +370,8 @@ fun TvPlayerScreen(
         val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
         val mediaSource = DefaultMediaSourceFactory(dataSourceFactory)
             .createMediaSource(buildMediaItem(Uri.parse(source.url)))
+        isBuffering = true
+        exoPlayer.playWhenReady = true
         exoPlayer.setMediaSource(mediaSource)
         exoPlayer.prepare()
         if (seekPositionMs > 0L) exoPlayer.seekTo(seekPositionMs)
@@ -469,6 +481,9 @@ fun TvPlayerScreen(
     LaunchedEffect(subjectId, activeSeason, activeEpisode, activeDownloadId) {
         autoAdvanceCountdown = null
         autoAdvanceDismissed = false
+        failedStreamUrls = emptySet()
+        errorMsg = null
+        isBuffering = true
         val saved = watchProgressDao.getByKey(progressKey)
         val resumeMs = saved?.positionMs ?: 0L
         var offlineFile: File? = null
@@ -550,6 +565,25 @@ fun TvPlayerScreen(
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
             override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && activeDownloadId.isNullOrBlank()) {
+                    val dur = exoPlayer.duration
+                    if (dur in 1_000L..45_000L) {
+                        val cur = selectedStream
+                        exoPlayer.stop()
+                        if (cur != null) {
+                            val updatedFailed = failedStreamUrls + cur.url
+                            failedStreamUrls = updatedFailed
+                            val fallback = availableStreams.firstOrNull { it.url !in updatedFailed }
+                            if (fallback != null) {
+                                loadOnlineStream(fallback, 0L)
+                                return
+                            }
+                        }
+                        isBuffering = false
+                        errorMsg = "${KinoErrorCode.ERR_DECOY_ONLY.code}: Stream not available yet for this title"
+                        return
+                    }
+                }
                 isBuffering = playbackState == Player.STATE_BUFFERING ||
                     (playbackState == Player.STATE_IDLE && streamUrl == null && errorMsg == null)
                 if (playbackState == Player.STATE_ENDED && nextEpisodeTarget != null &&
@@ -570,6 +604,17 @@ fun TvPlayerScreen(
             }
 
             override fun onPlayerError(error: PlaybackException) {
+                val cur = selectedStream
+                if (cur != null) {
+                    val updatedFailed = failedStreamUrls + cur.url
+                    failedStreamUrls = updatedFailed
+                    val fallback = availableStreams.firstOrNull { it.url !in updatedFailed }
+                    if (fallback != null) {
+                        val resumeAt = exoPlayer.currentPosition.coerceAtLeast(positionMs)
+                        loadOnlineStream(fallback, resumeAt)
+                        return
+                    }
+                }
                 isBuffering = false
                 val typedCode = when (error.errorCode) {
                     PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED -> KinoErrorCode.ERR_NET_OFFLINE

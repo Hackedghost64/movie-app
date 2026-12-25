@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -e
 
-# Universal one-command installer for `mbx` (MovieBox terminal app & proxy server).
+# Universal one-command installer for Screenplay CLI & streaming gateway.
 # Works on Linux, macOS, WSL, and Android (Termux).
 
 REPO_URL="https://github.com/Hackedghost64/movie-app.git"
@@ -19,10 +19,10 @@ if [[ -n "$PREFIX" && -d "$PREFIX" ]] || [[ -d "/data/data/com.termux" ]]; then
 fi
 
 if [[ -f "$DIR/wrapper/pyproject.toml" ]]; then
-  echo "Installing mbx gateway & screenplay CLI from local checkout ($DIR)..."
+  echo "Installing Screenplay gateway & CLI from local checkout ($DIR)..."
   $PIP_CMD install $USER_FLAG --no-build-isolation --no-deps --force-reinstall "$DIR/wrapper"
 else
-  echo "Installing mbx from GitHub ($REPO_URL)..."
+  echo "Installing Screenplay gateway from GitHub ($REPO_URL)..."
   $PIP_CMD install $USER_FLAG "git+${REPO_URL}#subdirectory=wrapper"
 fi
 
@@ -38,15 +38,15 @@ if [[ -f "$DIR/cli.py" ]]; then
 fi
 
 echo ""
-echo "✓ mbx installed globally!"
+echo "✓ Screenplay installed globally!"
 if [[ -z "$USER_FLAG" ]]; then
-  echo "  Run: mbx        (terminal app)"
-  echo "  Run: mbx proxy  (host media proxy server)"
+  echo "  Run: screenplay                (interactive CLI)"
+  echo "  Run: screenplay-gateway proxy  (host media proxy server)"
 else
   if [[ ":$PATH:" != *":$HOME/.local/bin:"* ]]; then
-    echo "  Note: Add ~/.local/bin to your PATH to run 'mbx' from anywhere:"
+    echo "  Note: Add ~/.local/bin to your PATH to run 'screenplay' from anywhere:"
     echo "    export PATH=\"\$HOME/.local/bin:\$PATH\""
   fi
-  echo "  Run: mbx        (terminal app)"
-  echo "  Run: mbx proxy  (host media proxy server)"
+  echo "  Run: screenplay                (interactive CLI)"
+  echo "  Run: screenplay-gateway proxy  (host media proxy server)"
 fi

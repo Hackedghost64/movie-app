@@ -704,7 +704,7 @@ def show_help() -> None:
   screenplay dl <query>              Download with -s / -e / -r / -o
   screenplay search <query>          Search clean cinema catalog
   screenplay info <query>            Inspect title metadata
-  screenplay --server                Run MBX gateway daemon
+  screenplay --server                Run Screenplay gateway daemon
   screenplay --build-apk [--install] Build Screenplay Android APK (and install via ADB)
   screenplay --update                Pull & reinstall latest Screenplay CLI + wrapper
   screenplay --clear-data [-y]       Clear saved watch history
@@ -752,7 +752,7 @@ def interactive_menu(client: MovieBoxClient) -> int:
         "📥 Download Movie or Batch Series (Resumable 1080p)",
         "🔎 Search Catalog Only",
         "ℹ️  Title Info & Metadata",
-        "🎛️  Gateway Status / Daemon (mbx status)",
+        "🎛️  Gateway Status / Daemon (screenplay-gateway status)",
         "📱 Build & Install Screenplay Android APK",
         "🔄 Update Screenplay CLI (--update)",
         "🗑️  Clear Saved History (--clear-data)",
@@ -773,7 +773,7 @@ def interactive_menu(client: MovieBoxClient) -> int:
         elif sel == 4:
             cmd_info(client, None)
         elif sel == 5:
-            subprocess.call(["mbx", "status"])
+            subprocess.call(["screenplay-gateway", "status"])
         elif sel == 6:
             return _cmd_build_apk(install=True)
         elif sel == 7:
@@ -856,7 +856,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         if top_args.update:
             return _cmd_update()
         if top_args.server:
-            return subprocess.call(["mbx", "up"])
+            return subprocess.call(["screenplay-gateway", "up"])
 
         client = MovieBoxClient()
         if top_args.cont:

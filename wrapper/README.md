@@ -1,4 +1,4 @@
-# MBX · private streaming gateway
+# Screenplay · private streaming gateway
 
 One command, one API key, full search → stream → download pipeline.
 
@@ -7,7 +7,7 @@ pip install -e .
 mbx setup
 ```
 
-`mbx setup` checks your environment (players, ffmpeg), starts the gateway as a
+`screenplay-gateway setup` checks your environment (players, ffmpeg), starts the gateway as a
 background daemon, provisions your device identity and first API key, and
 prints ready-to-paste examples.
 
@@ -15,15 +15,15 @@ prints ready-to-paste examples.
 
 | Command | What it does |
 |---|---|
-| `mbx tui` | interactive app: browse, pick episodes, play/download, manage server & keys |
-| `mbx play "breaking bad" 5x1` | search + launch best player (mpv › vlc › ffplay) |
-| `mbx dl "peaky blinders" 6x1` | download episode (direct MP4, or ffmpeg DASH/HLS remux) |
-| `mbx up` / `down` / `status` | gateway lifecycle |
-| `mbx mode links\|proxy` | toggle media delivery (links = direct URLs; proxy = byte-relay) |
-| `mbx secure on\|off\|auto` | toggle API-key enforcement |
-| `mbx key create/list/revoke` | manage client keys |
-| `mbx doctor [--live]` | layered diagnostics |
-| `mbx heal` | refresh provisioning facts from a new app bundle in `watch/` |
+| `screenplay-gateway tui` | interactive app: browse, pick episodes, play/download, manage server & keys |
+| `screenplay-gateway play "breaking bad" 5x1` | search + launch best player (mpv › vlc › ffplay) |
+| `screenplay-gateway dl "peaky blinders" 6x1` | download episode (direct MP4, or ffmpeg DASH/HLS remux) |
+| `screenplay-gateway up` / `down` / `status` | gateway lifecycle |
+| `screenplay-gateway mode links\|proxy` | toggle media delivery (links = direct URLs; proxy = byte-relay) |
+| `screenplay-gateway secure on\|off\|auto` | toggle API-key enforcement |
+| `screenplay-gateway key create/list/revoke` | manage client keys |
+| `screenplay-gateway doctor [--live]` | layered diagnostics |
+| `screenplay-gateway heal` | refresh provisioning facts from a new app bundle in `watch/` |
 
 ## The API
 
@@ -46,7 +46,7 @@ GET  /doctor?live=1               diagnostics JSON
 ```
 
 Stream entries include CDN cookies when required — pass them as `Cookie:`
-headers (mpv/ffmpeg do this automatically via `mbx play/dl`).
+headers (mpv/ffmpeg do this automatically via `screenplay-gateway play/dl`).
 
 ## Configuration
 
@@ -65,7 +65,7 @@ pidfile. Raw request/response logging for debugging: `log_raw_traffic`.
 The gateway monitors upstream acceptance. If signatures stop being accepted it
 flips to `PROTOCOL_STALE`, annotates error responses with remediation hints,
 and can re-provision from a fresh app bundle dropped into `watch/`
-(`mbx heal`). See [docs/PROVISIONING.md](docs/PROVISIONING.md).
+(`screenplay-gateway heal`). See [docs/PROVISIONING.md](docs/PROVISIONING.md).
 
 Protocol-level technical reference: [docs/PROTOCOL.md](docs/PROTOCOL.md).
 

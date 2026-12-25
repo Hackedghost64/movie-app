@@ -3,9 +3,9 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "mbx-gateway"
-version = "1.0.0"
-description = "MBX - private streaming gateway: search, stream and download via one clean API"
+name = "screenplay-gateway"
+version = "1.1.0"
+description = "Screenplay - private streaming gateway: search, stream and download via one clean API"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
@@ -19,7 +19,7 @@ dependencies = [
 ]
 
 [project.scripts]
-mbx = "moviebox_wrapper.cli:main"
+screenplay-gateway = "moviebox_wrapper.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["moviebox_wrapper*"]

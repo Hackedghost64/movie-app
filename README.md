@@ -1,43 +1,43 @@
-# MovieBox Monorepo
+# Screenplay
 
-Complete reverse-engineered client ecosystem for MovieBox streaming: a Flutter Android/TV client, a Python FastAPI streaming gateway & proxy server, and an interactive terminal app (`mbx`).
+Native Kotlin & Jetpack Compose **Android** and **Android TV** streaming apps, an interactive terminal CLI (`screenplay`), and a Python FastAPI streaming gateway (`screenplay-gateway`).
 
 ## Repository Structure
 
-- `app/`: Cross-platform Flutter client featuring Netflix-style mobile & Android TV (10-foot UI) spatial navigation, local stream relay, offline downloads, and custom player.
-- `wrapper/`: Python FastAPI streaming gateway & proxy server with automatic self-healing protocol extraction, CLI, and Textual TUI (`mbx`).
-- `moviebox_client.py`: Standalone Python client implementation for signing and communicating with the gateway API.
-- `docs/`: Specifications and architectural designs.
+- `android/`: Native Kotlin & Jetpack Compose **Screenplay Mobile** Android app with Material 3 / cinema UI, offline downloads, and ExoPlayer playback.
+- `android-tv/`: Native Kotlin & Jetpack Compose **Screenplay TV** Android TV app with 10-foot D-pad spatial navigation, spotlight hero, swimlanes, and ExoPlayer playback.
+- `cli.py`: Interactive `screenplay` terminal CLI for search, streaming (`mpv`/`vlc`), watch history, and resumable batch downloads.
+- `wrapper/`: Python FastAPI streaming gateway & proxy server (`screenplay-gateway`) with automatic self-healing protocol extraction.
+- `moviebox_client.py`: Standalone Python client for signing requests and resolving streams via encrypted H5 `play/v2`.
+- `docs/`: Protocol documentation, specifications, and architectural designs.
 
 ## Quick Start
 
-### 1. Android / Android TV App (APK)
-Download `MBX-MovieApp-Release.apk` directly from the [GitHub Releases](https://github.com/Hackedghost64/movie-app/releases/tag/latest) page (built automatically via GitHub Actions).
+### 1. Screenplay Android & Android TV Apps (APKs)
+Download `Screenplay-Mobile-Release.apk` and `Screenplay-TV-Release.apk` directly from the [GitHub Releases](https://github.com/Hackedghost64/movie-app/releases/latest) page (built automatically via GitHub Actions).
 
 Or build locally:
 ```bash
-cd app
-flutter pub get
-flutter run
+cd android      # or: cd android-tv
+./gradlew assembleRelease
 ```
 
-### 2. Global Terminal App & Proxy Server (`mbx`)
-Install `mbx` globally from the repo:
+### 2. Screenplay CLI & Gateway (`screenplay`)
+Install globally from the repo:
 ```bash
 curl -fsSL https://raw.githubusercontent.com/Hackedghost64/movie-app/master/install.sh | bash
 ```
 Or from a local clone:
 ```bash
 ./install.sh
-# or: pip install --user ./wrapper
 ```
 
 Usage from anywhere:
 ```bash
-mbx                 # Auto-starts gateway & opens interactive terminal UI
-mbx proxy           # Host media proxy server on 0.0.0.0:8399
-mbx play "dark" 1x1 # One-shot stream in mpv/vlc
-mbx dl "dark" 1x1   # One-shot download
+screenplay                 # Interactive menu
+screenplay "inception"     # Search & stream immediately
+screenplay -c              # Resume last watched title
+screenplay -o "dark" -s 1  # Resumable batch download
+screenplay --server        # Start Screenplay gateway daemon
+screenplay-gateway proxy   # Host media proxy server on 0.0.0.0:8399
 ```
-
-From a local clone without installing, you can also run `./mbx.sh` directly.

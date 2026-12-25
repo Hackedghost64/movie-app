@@ -329,6 +329,37 @@ internal class H5PlayClient(
         return JSONObject()
     }
 
+    fun getDetailPath(subjectId: String): String {
+        val sid = subjectId.trim()
+        if (sid.isBlank()) return ""
+        val encoded = URLEncoder.encode(sid, "UTF-8")
+        val req = Request.Builder()
+            .url("${baseUrl.trimEnd('/')}/wefeed-h5api-bff/detail?subjectId=$encoded")
+            .header("Accept", "application/json")
+            .header("Origin", baseUrl.trimEnd('/'))
+            .header("Referer", "${baseUrl.trimEnd('/')}/")
+            .header("User-Agent", DESKTOP_UA)
+            .header("X-Client-Info", "{\"timezone\":\"America/New_York\"}")
+            .header("X-Request-Lang", "en")
+            .get()
+            .build()
+        return client.newCall(req).execute().use { resp ->
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful || raw.isBlank()) return@use ""
+            val root = JSONObject(raw)
+            val data = root.optJSONObject("data") ?: root
+            val subject = data.optJSONObject("subject") ?: data
+            val dp = subject.optString("detailPath").ifBlank { data.optString("detailPath") }
+            if (dp.isNotBlank()) return@use dp.trim()
+            val detailUrl = subject.optString("detailUrl").ifBlank { data.optString("detailUrl") }
+            if (detailUrl.contains("/detail/")) {
+                detailUrl.substringAfter("/detail/").substringBefore("?").trim('/')
+            } else {
+                ""
+            }
+        }
+    }
+
     fun getDownload(subjectId: String, season: Int, episode: Int, detailPath: String): JSONObject {
         if (detailPath.isBlank()) return JSONObject()
         val params = linkedMapOf(

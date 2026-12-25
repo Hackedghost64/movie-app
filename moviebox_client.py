@@ -196,12 +196,12 @@ class MovieBoxClient:
 
     @staticmethod
     def _is_decoy_stream(st: Dict[str, Any]) -> bool:
-        url = str(st.get("url") or "").lower()
+        url = str(st.get("url") or st.get("resourceLink") or st.get("downloadUrl") or "").lower()
         if not url:
             return True
-        if any(p in url for p in ("80da52722ee7de7a4303290af6783424", "b164fbfb4347792950bdfbfb563d39d9", "/other/", "macdn.aoneroom.com")):
+        if any(p in url for p in ("80da52722ee7de7a4303290af6783424", "b164fbfb4347792950bdfbfb563d39d9", "/other/", "/upgrade/", "/notice/", "macdn.aoneroom.com", "update_app", "app_update")):
             return not bool(st.get("signCookie"))
-        if "aoneroom.com" in url and ".mp4" in url:
+        if ".mp4" in url:
             try:
                 if 0 < int(st.get("duration") or 0) <= 35 and 0 < int(st.get("size") or 0) <= 2_500_000:
                     return not bool(st.get("signCookie"))
@@ -412,6 +412,14 @@ class MovieBoxClient:
         """Fetch genuine playable streams via H5 encrypted play/v2 (with mobile fallback)."""
         sid = str(subject_id)
         dp = (detail_path or "").strip() or self._detail_path_cache.get(sid, "")
+        h5_client = self._get_h5_client()
+        if not dp:
+            try:
+                dp = h5_client.get_detail_path(sid)
+                if dp:
+                    self._detail_path_cache[sid] = dp
+            except Exception as exc:
+                logger.debug("H5 detail_path lookup failed for %s: %s", sid, exc)
         if not dp:
             try:
                 self.get_subject_detail(sid)
@@ -421,7 +429,7 @@ class MovieBoxClient:
 
         if dp:
             try:
-                h5_data = self._get_h5_client().get_play_v2(
+                h5_data = h5_client.get_play_v2(
                     sid, season=season, episode=episode, detail_path=dp
                 )
                 h5_streams = [
@@ -432,6 +440,40 @@ class MovieBoxClient:
                     return {"code": 0, "message": "ok", "data": h5_data}
             except Exception as exc:
                 logger.debug("H5 play/v2 failed for %s: %s", sid, exc)
+
+            try:
+                dl_data = h5_client.get_download(
+                    sid, season=season, episode=episode, detail_path=dp
+                )
+                dl_items = (
+                    dl_data.get("downloads")
+                    or dl_data.get("list")
+                    or dl_data.get("resourceList")
+                    or []
+                )
+                dl_streams = []
+                for item in dl_items:
+                    if not isinstance(item, dict) or self._is_decoy_stream(item):
+                        continue
+                    link = item.get("url") or item.get("resourceLink") or item.get("downloadUrl")
+                    if link:
+                        dl_streams.append({
+                            "url": link,
+                            "resolutions": str(item.get("resolution") or "720"),
+                            "size": item.get("size") or 0,
+                            "duration": item.get("duration") or 0,
+                        })
+                if dl_streams:
+                    return {
+                        "code": 0,
+                        "message": "ok",
+                        "data": {
+                            "streams": dl_streams,
+                            "captions": dl_data.get("captions") or [],
+                        },
+                    }
+            except Exception as exc:
+                logger.debug("H5 download fallback failed for %s: %s", sid, exc)
 
         path = "/wefeed-mobile-bff/subject-api/play-info"
         params = {"subjectId": sid, "se": season, "ep": episode}

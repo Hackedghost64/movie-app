@@ -247,6 +247,35 @@ class H5PlayClient:
 
         return {"streams": [], "hasResource": False}
 
+    def get_detail_path(self, subject_id: str) -> str:
+        """Fetch canonical `detailPath` from `/wefeed-h5api-bff/detail` (with mirror fallback)."""
+        sid = str(subject_id).strip()
+        if not sid:
+            return ""
+        bases = [self.base_url]
+        mirror = "https://h5-api.aoneroom.com"
+        if self.base_url.rstrip("/") != mirror:
+            bases.append(mirror)
+        for base in bases:
+            try:
+                resp = self._http.get(
+                    f"{base.rstrip('/')}/wefeed-h5api-bff/detail",
+                    params={"subjectId": sid},
+                    headers={
+                        "Accept": "application/json",
+                        "Origin": base.rstrip("/"),
+                        "Referer": f"{base.rstrip('/')}/",
+                    },
+                )
+                if resp.status_code != 200:
+                    continue
+                dp = extract_detail_path(resp.json())
+                if dp:
+                    return dp
+            except Exception:
+                continue
+        return ""
+
     def get_download(
         self, subject_id: str, season: int = 0, episode: int = 0, detail_path: str = ""
     ) -> Dict[str, Any]:

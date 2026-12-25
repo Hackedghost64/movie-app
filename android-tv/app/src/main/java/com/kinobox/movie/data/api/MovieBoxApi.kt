@@ -34,6 +34,7 @@ class MovieBoxApi(
     private val apiHostParam: String = baseUrl.removePrefix("https://").removePrefix("http://").trimEnd('/')
     private val detailPathCache = ConcurrentHashMap<String, String>()
     private val h5Play = H5PlayClient(client)
+    private val h5PlayMirror = H5PlayClient(client, baseUrl = "https://h5-api.aoneroom.com")
 
     @Volatile
     var userToken: String? = null
@@ -436,6 +437,15 @@ class MovieBoxApi(
 
     private fun resolveDetailPath(subjectId: String): String {
         detailPathCache[subjectId]?.takeIf { it.isNotBlank() }?.let { return it }
+        // Primary: H5 /wefeed-h5api-bff/detail (mobile /subject-api/get no longer populates detailUrl)
+        for (h5 in listOf(h5Play, h5PlayMirror)) {
+            val h5Dp = runCatching { h5.getDetailPath(subjectId) }.getOrNull().orEmpty()
+            if (h5Dp.isNotBlank()) {
+                detailPathCache[subjectId] = h5Dp
+                return h5Dp
+            }
+        }
+        // Fallback: mobile /subject-api/get
         runCatching {
             val json = executeRequest(
                 method = "GET",
@@ -465,19 +475,39 @@ class MovieBoxApi(
 
     private fun tryH5PlayInfo(subjectId: String, season: Int, episode: Int, detailPath: String): PlayInfoResult? {
         if (detailPath.isBlank()) return null
-        val h5Json = runCatching { h5Play.getPlayV2(subjectId, season, episode, detailPath) }.getOrNull() ?: return null
-        var parsed = parsePlayInfo(h5Json)
-        if (parsed.streams.isEmpty()) return null
+        for (h5 in listOf(h5Play, h5PlayMirror)) {
+            val h5Json = runCatching { h5.getPlayV2(subjectId, season, episode, detailPath) }.getOrNull()
+            var parsed = if (h5Json != null) parsePlayInfo(h5Json) else PlayInfoResult(emptyList(), emptyList())
 
-        if (parsed.subtitles.isEmpty()) {
-            val dlJson = runCatching { h5Play.getDownload(subjectId, season, episode, detailPath) }.getOrNull()
-            val captionsArr = dlJson?.optJSONObject("data")?.optJSONArray("captions")
-            val subs = parseSubtitleTracks(captionsArr)
-            if (subs.isNotEmpty()) {
-                parsed = parsed.copy(subtitles = subs)
+            val dlJson by lazy {
+                runCatching { h5.getDownload(subjectId, season, episode, detailPath) }.getOrNull()
             }
+            if (parsed.streams.isEmpty()) {
+                val dlStreams = dlJson?.let { parseDownloadResources(it, season) }.orEmpty().map {
+                    StreamSource(
+                        url = it.url,
+                        format = guessMediaKind(it.url),
+                        resolution = it.resolution,
+                        sizeBytes = it.sizeBytes,
+                        cookie = it.cookie
+                    )
+                }
+                if (dlStreams.isNotEmpty()) {
+                    parsed = parsed.copy(streams = dlStreams)
+                }
+            }
+            if (parsed.streams.isEmpty()) continue
+
+            if (parsed.subtitles.isEmpty()) {
+                val captionsArr = dlJson?.optJSONObject("data")?.optJSONArray("captions")
+                val subs = parseSubtitleTracks(captionsArr)
+                if (subs.isNotEmpty()) {
+                    parsed = parsed.copy(subtitles = subs)
+                }
+            }
+            return parsed
         }
-        return parsed
+        return null
     }
 
     suspend fun getPlayInfo(subjectId: String, season: Int = 1, episode: Int = 1): PlayInfoResult =
@@ -678,14 +708,16 @@ class MovieBoxApi(
                 for (j in 0 until resList.length()) {
                     val item = resList.optJSONObject(j) ?: continue
                     val link = item.optString("resourceLink").ifBlank { item.optString("downloadUrl") }
-                    if (isValidMediaUrl(link) && seen.add(link)) {
+                    val sizeBytes = item.optLong("size", 0L)
+                    val durationSec = item.optInt("duration", 0)
+                    if (isValidMediaUrl(link) && !isShortDecoyClip(link, durationSec, sizeBytes) && seen.add(link)) {
                         val res = normalizeResolution(item.optString("resolution", "720"))
                         out.add(
                             StreamSource(
                                 url = link,
                                 format = guessMediaKind(link),
                                 resolution = res,
-                                sizeBytes = item.optLong("size", 0L)
+                                sizeBytes = sizeBytes
                             )
                         )
                     }
@@ -1091,7 +1123,7 @@ class MovieBoxApi(
         fun isShortDecoyClip(url: String?, durationSec: Int, sizeBytes: Long): Boolean {
             if (url.isNullOrBlank()) return false
             val u = url.lowercase()
-            return u.contains("aoneroom.com") && u.contains(".mp4") &&
+            return u.contains(".mp4") &&
                 durationSec in 1..35 && sizeBytes in 1L..2_500_000L
         }
 

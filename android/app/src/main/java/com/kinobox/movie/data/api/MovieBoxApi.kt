@@ -437,6 +437,15 @@ class MovieBoxApi(
 
     private fun resolveDetailPath(subjectId: String): String {
         detailPathCache[subjectId]?.takeIf { it.isNotBlank() }?.let { return it }
+        // Primary: H5 /wefeed-h5api-bff/detail (mobile /subject-api/get no longer populates detailUrl)
+        for (h5 in listOf(h5Play, h5PlayMirror)) {
+            val h5Dp = runCatching { h5.getDetailPath(subjectId) }.getOrNull().orEmpty()
+            if (h5Dp.isNotBlank()) {
+                detailPathCache[subjectId] = h5Dp
+                return h5Dp
+            }
+        }
+        // Fallback: mobile /subject-api/get
         runCatching {
             val json = executeRequest(
                 method = "GET",

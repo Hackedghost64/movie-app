@@ -351,9 +351,15 @@ def _resolve_h5_detail_path(subject_id: str) -> str:
             "metadata", f"detail:{subject_id}",
             lambda: state["client"].request(get_ep, params={"subjectId": subject_id})
         )
-        return extract_detail_path(get_res)
+        dp = extract_detail_path(get_res)
+        if dp:
+            return dp
     except Exception as exc:
-        log.debug("detail_path lookup failed for %s: %s", subject_id, exc)
+        log.debug("mobile detail_path lookup failed for %s: %s", subject_id, exc)
+    try:
+        return _h5_client().get_detail_path(subject_id)
+    except Exception as exc:
+        log.debug("H5 detail_path lookup failed for %s: %s", subject_id, exc)
         return ""
 
 

@@ -1,4 +1,4 @@
-name: Deploy Screenplay Web to GitHub Pages
+name: Deploy Screenplay Releases Portal to GitHub Pages
 
 on:
   push:
@@ -7,6 +7,7 @@ on:
       - master
     paths:
       - "web/**"
+      - "webos/**"
       - ".github/workflows/deploy-web.yml"
   workflow_dispatch:
 
@@ -21,7 +22,7 @@ concurrency:
 
 jobs:
   deploy:
-    name: Build & Deploy Screenplay Web
+    name: Build IPK & Deploy Releases Portal
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -30,16 +31,11 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Inject optional Gateway URL config
-        env:
-          SCREENPLAY_GATEWAY_URL: ${{ vars.SCREENPLAY_GATEWAY_URL }}
+      - name: Build LG webOS TV IPK for Pages mirror
         run: |
-          if [ -n "$SCREENPLAY_GATEWAY_URL" ]; then
-            printf 'window.__SCREENPLAY_CONFIG__ = {\n  gatewayUrl: "%s",\n  apiKey: "",\n};\n' "$SCREENPLAY_GATEWAY_URL" > web/config.js
-            echo "Injected SCREENPLAY_GATEWAY_URL into web/config.js"
-          else
-            echo "No SCREENPLAY_GATEWAY_URL repo variable set; users can configure it in the web UI."
-          fi
+          mkdir -p web/downloads
+          python3 webos/build_ipk.py --out web/downloads/Screenplay-webOS-TV.ipk
+          ls -lh web/downloads/Screenplay-webOS-TV.ipk
 
       - name: Configure GitHub Pages
         uses: actions/configure-pages@v5

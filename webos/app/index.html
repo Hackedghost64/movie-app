@@ -1,0 +1,205 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#111113" />
+    <title>Screenplay TV</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <!-- Cold-Launch Play-Prism Splash -->
+    <div id="splash" class="splash" aria-hidden="true">
+      <div class="splash-streak"></div>
+      <div class="splash-inner">
+        <svg class="prism-mark" viewBox="0 0 100 100" width="108" height="108" aria-hidden="true">
+          <path d="M22 14 L44 26 L44 74 L22 86 Z" fill="#E50914" />
+          <path d="M39 23 L44 26 L44 74 L39 77 Z" fill="#FF3B30" />
+          <path d="M50 29 L84 50 L50 50 Z" fill="#F3EFE6" />
+          <path d="M50 50 L84 50 L50 71 Z" fill="#E8B84B" />
+        </svg>
+        <div class="splash-wordmark">SCREENPLAY</div>
+        <div class="splash-sub">LG WEBOS TV EDITION</div>
+      </div>
+    </div>
+
+    <div class="app-shell">
+      <!-- Collapsible Left TV Navigation Rail (76px -> 224px on focus/hover) -->
+      <nav id="nav-rail" class="nav-rail" aria-label="Main navigation">
+        <div class="rail-brand">
+          <svg viewBox="0 0 100 100" width="34" height="34" aria-hidden="true">
+            <path d="M22 14 L44 26 L44 74 L22 86 Z" fill="#E50914" />
+            <path d="M39 23 L44 26 L44 74 L39 77 Z" fill="#FF3B30" />
+            <path d="M50 29 L84 50 L50 50 Z" fill="#F3EFE6" />
+            <path d="M50 50 L84 50 L50 71 Z" fill="#E8B84B" />
+          </svg>
+          <span class="rail-brand-text">
+            <strong>SCREENPLAY</strong>
+            <small>TV EDITION</small>
+          </span>
+        </div>
+
+        <div class="rail-items">
+          <button type="button" class="rail-btn focusable" data-tab="search" data-nav-group="rail">
+            <span class="rail-pip"></span>
+            <svg viewBox="0 0 24 24" class="icon"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 5 1.49-1.49-5-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z" /></svg>
+            <span class="rail-label">Search</span>
+          </button>
+
+          <button type="button" class="rail-btn focusable is-active" data-tab="home" data-nav-group="rail">
+            <span class="rail-pip"></span>
+            <svg viewBox="0 0 24 24" class="icon"><path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" /></svg>
+            <span class="rail-label">Home</span>
+          </button>
+
+          <button type="button" class="rail-btn focusable" data-tab="movies" data-nav-group="rail">
+            <span class="rail-pip"></span>
+            <svg viewBox="0 0 24 24" class="icon"><path d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z" /></svg>
+            <span class="rail-label">Movies</span>
+          </button>
+
+          <button type="button" class="rail-btn focusable" data-tab="series" data-nav-group="rail">
+            <span class="rail-pip"></span>
+            <svg viewBox="0 0 24 24" class="icon"><path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z" /></svg>
+            <span class="rail-label">TV Shows</span>
+          </button>
+
+          <button type="button" class="rail-btn focusable" data-tab="library" data-nav-group="rail">
+            <span class="rail-pip"></span>
+            <svg viewBox="0 0 24 24" class="icon"><path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z" /></svg>
+            <span class="rail-label">My List &amp; Vault</span>
+          </button>
+        </div>
+
+        <div class="rail-footer">
+          <div class="service-pill">
+            <span id="service-dot" class="status-dot"></span>
+            <span id="service-label" class="rail-label">Local Service</span>
+          </div>
+        </div>
+      </nav>
+
+      <!-- Main TV Viewport -->
+      <main id="main-content" class="main-content">
+        <section id="view-feed" class="view is-active"></section>
+        <section id="view-search" class="view" hidden></section>
+        <section id="view-library" class="view" hidden></section>
+        <section id="view-detail" class="view" hidden></section>
+      </main>
+    </div>
+
+    <!-- Fullscreen 10-Foot Video Player Overlay -->
+    <div id="player-overlay" class="player-overlay" hidden role="dialog" aria-label="Video player">
+      <video id="video-el" class="video-el" playsinline></video>
+
+      <div id="player-spinner" class="player-spinner" hidden>
+        <div class="spinner"></div>
+        <span id="player-spinner-label">Resolving stream...</span>
+      </div>
+
+      <div id="player-seek-badge" class="seek-badge" hidden>
+        <span id="seek-badge-text">+10s</span>
+      </div>
+
+      <div id="player-error" class="player-error" hidden>
+        <p id="player-error-msg">Unable to play stream</p>
+        <div class="btn-row">
+          <button type="button" id="player-retry-btn" class="hero-btn is-primary focusable">Retry</button>
+          <button type="button" id="player-err-back-btn" class="hero-btn focusable">Go Back</button>
+        </div>
+      </div>
+
+      <div id="player-hud" class="player-hud">
+        <div class="hud-top">
+          <button type="button" id="player-back-btn" class="icon-circle-btn focusable" aria-label="Back">
+            <svg viewBox="0 0 24 24" class="icon"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" /></svg>
+          </button>
+          <div class="hud-title-block">
+            <h2 id="player-title">Screenplay</h2>
+            <p id="player-subtitle"></p>
+          </div>
+          <div class="hud-badges">
+            <span id="player-res-badge" class="tech-badge is-signal">AUTO</span>
+            <span id="player-ends-badge" class="tech-badge" hidden></span>
+          </div>
+        </div>
+
+        <div class="hud-bottom">
+          <div class="scrubber-row">
+            <span id="player-time-cur" class="time-mono">00:00</span>
+            <div id="player-scrubber-wrap" class="scrubber-wrap focusable" tabindex="0" aria-label="Seek timeline">
+              <div class="scrubber-track">
+                <div id="player-scrubber-fill" class="scrubber-fill"></div>
+              </div>
+            </div>
+            <span id="player-time-rem" class="time-mono is-muted">-00:00</span>
+          </div>
+
+          <div class="transport-row">
+            <div class="transport-left">
+              <button type="button" id="player-play-btn" class="play-circle-btn focusable" aria-label="Play or Pause">
+                <svg id="player-play-icon" viewBox="0 0 24 24" class="icon"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" /></svg>
+              </button>
+              <button type="button" id="player-rew-btn" class="hud-pill focusable">-10s</button>
+              <button type="button" id="player-fwd-btn" class="hud-pill focusable">+10s</button>
+              <button type="button" id="player-prev-btn" class="hud-pill focusable" hidden>Prev Ep</button>
+              <button type="button" id="player-next-btn" class="hud-pill is-accent focusable" hidden>Next Ep</button>
+            </div>
+            <div class="transport-right">
+              <button type="button" id="player-episodes-btn" class="hud-pill focusable" hidden>Episodes</button>
+              <button type="button" id="player-quality-btn" class="hud-pill focusable">Quality</button>
+              <button type="button" id="player-subs-btn" class="hud-pill focusable">Subtitles</button>
+              <button type="button" id="player-speed-btn" class="hud-pill focusable">1x</button>
+              <button type="button" id="player-aspect-btn" class="hud-pill focusable">Fit</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Up Next Auto-Advance Card -->
+      <div id="up-next-card" class="up-next-card" hidden>
+        <div id="up-next-label" class="up-next-label">UP NEXT IN 10S</div>
+        <div id="up-next-title" class="up-next-title"></div>
+        <div class="btn-row">
+          <button type="button" id="up-next-play-btn" class="hero-btn is-primary focusable">Play Now</button>
+          <button type="button" id="up-next-cancel-btn" class="hero-btn focusable">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Right-Side Player Drawer -->
+      <aside id="player-drawer" class="player-drawer" hidden>
+        <div class="drawer-header">
+          <h3 id="drawer-title">Options</h3>
+          <button type="button" id="drawer-close-btn" class="icon-circle-btn focusable" aria-label="Close">
+            <svg viewBox="0 0 24 24" class="icon"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z" /></svg>
+          </button>
+        </div>
+        <div id="drawer-body" class="drawer-body"></div>
+      </aside>
+    </div>
+
+    <!-- Plain Fixed Overlay Modal (no <dialog> for universal webOS 4-25 support) -->
+    <div id="cw-modal" class="tv-modal-backdrop" hidden>
+      <div class="tv-modal-card">
+        <h3 id="cw-modal-title">Continue Watching</h3>
+        <p id="cw-modal-sub"></p>
+        <div class="tv-modal-actions">
+          <button type="button" id="cw-modal-remove" class="hero-btn is-primary focusable">Remove from Continue Watching</button>
+          <button type="button" id="cw-modal-info" class="hero-btn focusable">More Info</button>
+          <button type="button" id="cw-modal-cancel" class="hero-btn focusable">Cancel</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Toast -->
+    <div id="toast" class="toast" hidden></div>
+
+    <!-- Classic scripts (NO ES modules on file:// WebViews) -->
+    <script defer src="js/bridge.js"></script>
+    <script defer src="js/storage.js"></script>
+    <script defer src="js/recommender.js"></script>
+    <script defer src="js/api.js"></script>
+    <script defer src="js/nav.js"></script>
+    <script defer src="js/app.js"></script>
+  </body>
+</html>

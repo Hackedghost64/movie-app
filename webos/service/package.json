@@ -1,0 +1,6 @@
+{
+  "name": "com.kinobox.screenplay.service",
+  "version": "1.2.0",
+  "description": "Screenplay local gateway and media proxy",
+  "main": "service.js"
+}

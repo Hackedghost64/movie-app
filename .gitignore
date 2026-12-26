@@ -21,6 +21,8 @@ downloads/
 # Large APKs and binaries
 *.apk
 *.aab
+*.ipk
+web/downloads/
 
 # Large reverse engineering scratch/decompilation work
 work/

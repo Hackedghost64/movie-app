@@ -2,302 +2,377 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="color-scheme" content="dark" />
     <meta name="theme-color" content="#111113" />
-    <title>Screenplay — Cinema Web Edition</title>
+    <title>Screenplay — Official Releases &amp; Downloads</title>
     <meta
       name="description"
-      content="Browse, search, and stream movies & TV series through your Screenplay gateway from any browser or TV."
+      content="Download official Screenplay binaries for Android Mobile, Android TV, LG webOS Smart TV (.ipk), and Terminal CLI."
     />
     <link rel="icon" type="image/png" href="./assets/logo.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="stylesheet" href="./styles.css" />
-    <script src="./config.js"></script>
   </head>
   <body>
-    <!-- Cold-launch Screenplay Play-Prism Splash -->
-    <div id="splash" class="splash" aria-hidden="true">
-      <div class="splash-streak"></div>
-      <div class="splash-inner">
-        <svg class="prism-mark" viewBox="0 0 100 100" width="88" height="88" aria-hidden="true">
-          <path class="prism-left" d="M22 14 L44 26 L44 74 L22 86 Z" fill="#E50914" />
-          <path class="prism-edge" d="M39 23 L44 26 L44 74 L39 77 Z" fill="#FF3B30" />
-          <path class="prism-upper" d="M50 29 L84 50 L50 50 Z" fill="#F3EFE6" />
-          <path class="prism-lower" d="M50 50 L84 50 L50 71 Z" fill="#E8B84B" />
-        </svg>
-        <div class="splash-wordmark">SCREENPLAY</div>
-      </div>
-    </div>
-
-    <div class="app-shell">
-      <!-- Collapsible Left Navigation Rail (desktop & TV 10-foot style; bottom bar on mobile) -->
-      <nav class="nav-rail" aria-label="Primary navigation">
-        <a href="#home" class="rail-brand" data-tab="home" aria-label="Screenplay Home">
-          <svg viewBox="0 0 100 100" width="32" height="32" aria-hidden="true">
+    <header class="site-header">
+      <div class="container header-inner">
+        <a href="#top" class="brand">
+          <svg viewBox="0 0 100 100" width="34" height="34" aria-hidden="true">
             <path d="M22 14 L44 26 L44 74 L22 86 Z" fill="#E50914" />
             <path d="M39 23 L44 26 L44 74 L39 77 Z" fill="#FF3B30" />
             <path d="M50 29 L84 50 L50 50 Z" fill="#F3EFE6" />
             <path d="M50 50 L84 50 L50 71 Z" fill="#E8B84B" />
           </svg>
-          <span class="rail-brand-text">
+          <span class="brand-text">
             <strong>SCREENPLAY</strong>
-            <small>WEB EDITION</small>
+            <small>RELEASES</small>
           </span>
         </a>
 
-        <div class="rail-items">
-          <button type="button" class="rail-btn" data-tab="search" aria-label="Search">
-            <span class="rail-pip" aria-hidden="true"></span>
-            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
-              <path
-                d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 5 1.49-1.49-5-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"
-              />
-            </svg>
-            <span class="rail-label">Search</span>
-          </button>
-
-          <button type="button" class="rail-btn is-active" data-tab="home" aria-label="Home">
-            <span class="rail-pip" aria-hidden="true"></span>
-            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
-              <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" />
-            </svg>
-            <span class="rail-label">Home</span>
-          </button>
-
-          <button type="button" class="rail-btn" data-tab="movies" aria-label="Movies">
-            <span class="rail-pip" aria-hidden="true"></span>
-            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
-              <path
-                d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"
-              />
-            </svg>
-            <span class="rail-label">Movies</span>
-          </button>
-
-          <button type="button" class="rail-btn" data-tab="series" aria-label="TV Shows">
-            <span class="rail-pip" aria-hidden="true"></span>
-            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
-              <path
-                d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"
-              />
-            </svg>
-            <span class="rail-label">TV Shows</span>
-          </button>
-
-          <button type="button" class="rail-btn" data-tab="library" aria-label="My List and Vault">
-            <span class="rail-pip" aria-hidden="true"></span>
-            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
-              <path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z" />
-            </svg>
-            <span class="rail-label">My List &amp; Vault</span>
-          </button>
-        </div>
-
-        <div class="rail-footer">
-          <button
-            type="button"
-            class="rail-btn"
-            id="btn-open-settings"
-            aria-label="Gateway Settings"
+        <nav class="header-nav" aria-label="Page sections">
+          <a href="#downloads">Downloads</a>
+          <a href="#install">Install Guides</a>
+          <a href="#releases">All Releases</a>
+          <a
+            href="https://github.com/Hackedghost64/movie-app"
+            target="_blank"
+            rel="noopener"
+            class="nav-github"
           >
-            <span class="status-dot" id="rail-status-dot" aria-hidden="true"></span>
-            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
-              <path
-                d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7.02 7.02 0 0 0-1.62-.94l-.36-2.54a.49.49 0 0 0-.49-.41h-3.84a.49.49 0 0 0-.49.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.59.22L2.74 8.87a.5.5 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.49.41h3.84c.24 0 .44-.17.49-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"
-              />
-            </svg>
-            <span class="rail-label">Gateway</span>
-          </button>
-        </div>
-      </nav>
-
-      <!-- Main Viewport -->
-      <main id="main-content" class="main-content" tabindex="-1">
-        <!-- View: Home / Movies / TV Shows -->
-        <section id="view-feed" class="view is-active" aria-live="polite"></section>
-
-        <!-- View: Search -->
-        <section id="view-search" class="view" hidden></section>
-
-        <!-- View: My List & Vault -->
-        <section id="view-library" class="view" hidden></section>
-
-        <!-- View: Detail -->
-        <section id="view-detail" class="view" hidden></section>
-      </main>
-    </div>
-
-    <!-- Full-Viewport Cinema Video Player -->
-    <div id="player-overlay" class="player-overlay" hidden role="dialog" aria-modal="true" aria-label="Video player">
-      <video id="video-el" class="video-el" playsinline crossorigin="anonymous"></video>
-
-      <div id="player-spinner" class="player-spinner" hidden>
-        <div class="spinner"></div>
-        <span id="player-spinner-label">Resolving encrypted stream…</span>
+            GitHub
+          </a>
+        </nav>
       </div>
+    </header>
 
-      <div id="player-seek-badge" class="seek-badge" hidden>
-        <span id="seek-badge-text">+10s</span>
-      </div>
-
-      <div id="player-error" class="player-error" hidden>
-        <svg viewBox="0 0 24 24" class="err-icon" aria-hidden="true">
-          <path
-            d="M11 15h2v2h-2zm0-8h2v6h-2zm.99-5C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z"
-          />
-        </svg>
-        <p id="player-error-msg">Unable to play stream</p>
-        <div class="btn-row">
-          <button type="button" id="player-retry-btn" class="hero-btn is-primary">Retry</button>
-          <button type="button" id="player-err-back-btn" class="hero-btn">Go Back</button>
-        </div>
-      </div>
-
-      <div id="player-hud" class="player-hud">
-        <div class="hud-top">
-          <button type="button" id="player-back-btn" class="icon-circle-btn" aria-label="Close player">
-            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
-              <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" />
-            </svg>
-          </button>
-          <div class="hud-title-block">
-            <h2 id="player-title">Screenplay</h2>
-            <p id="player-subtitle"></p>
+    <main id="top">
+      <!-- Hero -->
+      <section class="hero">
+        <div class="hero-glow" aria-hidden="true"></div>
+        <div class="container hero-inner">
+          <div class="hero-badges">
+            <span id="hero-version" class="pill pill-signal">v1.2.0</span>
+            <span class="pill pill-gold">Direct Binaries</span>
+            <span class="pill">Zero Server Setup</span>
           </div>
-          <div class="hud-badges">
-            <span id="player-res-badge" class="tech-badge is-signal">AUTO</span>
-            <span id="player-ends-badge" class="tech-badge" hidden></span>
-          </div>
-        </div>
-
-        <div class="hud-bottom">
-          <div class="scrubber-row">
-            <span id="player-time-cur" class="time-mono">00:00</span>
-            <input
-              type="range"
-              id="player-scrubber"
-              class="scrubber"
-              min="0"
-              max="1000"
-              value="0"
-              aria-label="Seek timeline"
-            />
-            <span id="player-time-rem" class="time-mono is-muted">-00:00</span>
-          </div>
-
-          <div class="transport-row">
-            <div class="transport-left">
-              <button type="button" id="player-play-btn" class="play-circle-btn" aria-label="Play or pause">
-                <svg id="player-play-icon" viewBox="0 0 24 24" class="icon" aria-hidden="true">
-                  <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
-                </svg>
-              </button>
-              <button type="button" id="player-rew-btn" class="hud-pill">-10s</button>
-              <button type="button" id="player-fwd-btn" class="hud-pill">+10s</button>
-              <button type="button" id="player-prev-btn" class="hud-pill" hidden>Prev Ep</button>
-              <button type="button" id="player-next-btn" class="hud-pill is-accent" hidden>Next Ep</button>
-            </div>
-            <div class="transport-right">
-              <button type="button" id="player-episodes-btn" class="hud-pill" hidden>Episodes</button>
-              <button type="button" id="player-quality-btn" class="hud-pill">Quality</button>
-              <button type="button" id="player-subs-btn" class="hud-pill">Subtitles</button>
-              <button type="button" id="player-speed-btn" class="hud-pill">1x</button>
-              <button type="button" id="player-aspect-btn" class="hud-pill">Fit</button>
-              <button type="button" id="player-fs-btn" class="hud-pill" aria-label="Fullscreen">Full</button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <!-- Up Next Auto-Advance Card -->
-      <div id="up-next-card" class="up-next-card" hidden>
-        <div id="up-next-label" class="up-next-label">UP NEXT IN 10S</div>
-        <div id="up-next-title" class="up-next-title"></div>
-        <div class="btn-row">
-          <button type="button" id="up-next-play-btn" class="hero-btn is-primary">Play Now</button>
-          <button type="button" id="up-next-cancel-btn" class="hero-btn">Cancel</button>
-        </div>
-      </div>
-
-      <!-- Right-Side Drawer (Episodes / Quality / Speed / Subtitles) -->
-      <aside id="player-drawer" class="player-drawer" hidden aria-label="Player options">
-        <div class="drawer-header">
-          <h3 id="drawer-title">Options</h3>
-          <button type="button" id="drawer-close-btn" class="icon-circle-btn" aria-label="Close panel">
-            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
-              <path
-                d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-              />
-            </svg>
-          </button>
-        </div>
-        <div id="drawer-body" class="drawer-body"></div>
-      </aside>
-    </div>
-
-    <!-- Gateway Settings Dialog -->
-    <dialog id="settings-dialog" class="modal-dialog">
-      <form method="dialog" class="modal-card" id="settings-form">
-        <div class="modal-header">
-          <div>
-            <h2>Gateway Connection</h2>
-            <p class="modal-sub">
-              GitHub Pages hosts the static UI. Connect it to your <code>screenplay-gateway</code> instance for signed API calls and Range-proxied video playback.
-            </p>
-          </div>
-          <button type="button" id="settings-close-btn" class="icon-circle-btn" aria-label="Close settings">
-            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
-              <path
-                d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
-              />
-            </svg>
-          </button>
-        </div>
-
-        <label class="field">
-          <span>Gateway Base URL</span>
-          <input
-            type="url"
-            id="input-gateway-url"
-            placeholder="https://your-gateway.example.com or http://localhost:8399"
-            autocomplete="url"
-          />
-        </label>
-
-        <label class="field">
-          <span>API Key (optional, if enabled on gateway)</span>
-          <input type="password" id="input-api-key" placeholder="Leave blank for open/local gateways" />
-        </label>
-
-        <div class="preset-row">
-          <button type="button" class="pill-btn" data-preset="http://localhost:8399">Use localhost:8399</button>
-          <button type="button" class="pill-btn" data-preset="http://127.0.0.1:8399">Use 127.0.0.1:8399</button>
-          <button type="button" class="pill-btn" id="btn-copy-share-link">Copy share link</button>
-        </div>
-
-        <div id="settings-status" class="settings-status" hidden></div>
-
-        <details class="setup-help">
-          <summary>How to run your own gateway (30 seconds)</summary>
-          <pre><code>cd wrapper
-pip install -r requirements.txt
-uvicorn moviebox_wrapper.main:app --host 0.0.0.0 --port 8399</code></pre>
-          <p>
-            Or expose it to your LG webOS TV / phone / GitHub Pages site via Cloudflare Tunnel, Render, Railway, or Fly.io, then paste the URL above.
+          <h1>Download Screenplay for every screen.</h1>
+          <p class="hero-sub">
+            Native APKs for Android Mobile and Android TV, a standalone LG webOS Smart TV
+            <code>.ipk</code> with its own built-in local service, and the interactive terminal CLI.
+            Pick the exact binary for your device below.
           </p>
-        </details>
-
-        <div class="modal-actions">
-          <button type="button" id="btn-test-gateway" class="hero-btn">Test Connection</button>
-          <button type="submit" id="btn-save-gateway" class="hero-btn is-primary">Save &amp; Connect</button>
+          <div class="hero-actions">
+            <a href="#downloads" class="btn btn-primary">Choose Your Platform</a>
+            <a
+              href="https://github.com/Hackedghost64/movie-app/releases/latest"
+              target="_blank"
+              rel="noopener"
+              class="btn btn-secondary"
+            >
+              View Latest on GitHub
+            </a>
+          </div>
+          <p id="detected-hint" class="detected-hint" hidden></p>
         </div>
-      </form>
-    </dialog>
+      </section>
 
-    <!-- Toast Container -->
+      <!-- Primary Platform Cards -->
+      <section id="downloads" class="section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2>Latest Binaries</h2>
+              <p>Each app runs its own self-contained engine directly on your device.</p>
+            </div>
+            <span id="sync-status" class="sync-status">Checking GitHub Releases…</span>
+          </div>
+
+          <div class="cards-grid">
+            <!-- Android Mobile -->
+            <article class="dl-card" data-platform="android-mobile">
+              <div class="card-top">
+                <div class="platform-icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M17 1.01 7 1c-1.1 0-2 .9-2 2v18c0 1.1.9 2 2 2h10c1.1 0 2-.9 2-2V3c0-1.1-.9-1.99-2-1.99zM17 19H7V5h10v14z" />
+                  </svg>
+                </div>
+                <div class="card-badges">
+                  <span class="ext-badge">.APK</span>
+                  <span class="rec-badge" hidden>Recommended</span>
+                </div>
+              </div>
+              <h3>Android Mobile</h3>
+              <p class="card-desc">
+                Material 3 cinema UI for phones and tablets with ExoPlayer, subtitles, and offline batch downloads.
+              </p>
+              <ul class="card-meta">
+                <li><span>File</span><code id="meta-mobile-name">Screenplay-Mobile-Release.apk</code></li>
+                <li><span>Version</span><span id="meta-mobile-ver">v1.2.0</span></li>
+                <li><span>Size</span><span id="meta-mobile-size">—</span></li>
+                <li><span>Requires</span><span>Android 8.0+ (API 26+)</span></li>
+              </ul>
+              <a
+                id="btn-dl-mobile"
+                class="btn btn-primary btn-block"
+                href="https://github.com/Hackedghost64/movie-app/releases/latest/download/Screenplay-Mobile-Release.apk"
+              >
+                Download Mobile APK
+              </a>
+            </article>
+
+            <!-- Android TV -->
+            <article class="dl-card" data-platform="android-tv">
+              <div class="card-top">
+                <div class="platform-icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z" />
+                  </svg>
+                </div>
+                <div class="card-badges">
+                  <span class="ext-badge">.APK</span>
+                  <span class="rec-badge" hidden>Recommended</span>
+                </div>
+              </div>
+              <h3>Android TV / Google TV</h3>
+              <p class="card-desc">
+                10-foot leanback interface built for D-pad remotes with spotlight hero, swimlanes, and ExoPlayer side drawer.
+              </p>
+              <ul class="card-meta">
+                <li><span>File</span><code id="meta-tv-name">Screenplay-TV-Release.apk</code></li>
+                <li><span>Version</span><span id="meta-tv-ver">v1.2.0</span></li>
+                <li><span>Size</span><span id="meta-tv-size">—</span></li>
+                <li><span>Requires</span><span>Android TV 8.0+ / Fire TV</span></li>
+              </ul>
+              <a
+                id="btn-dl-tv"
+                class="btn btn-primary btn-block"
+                href="https://github.com/Hackedghost64/movie-app/releases/latest/download/Screenplay-TV-Release.apk"
+              >
+                Download TV APK
+              </a>
+            </article>
+
+            <!-- LG webOS Smart TV -->
+            <article class="dl-card dl-card-featured" data-platform="webos">
+              <div class="card-top">
+                <div class="platform-icon icon-gold">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M20 4H4c-1.1 0-2 .9-2 2v11c0 1.1.9 2 2 2h4v2h8v-2h4c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 13H4V6h16v11zM9.5 8.5v6l5-3-5-3z" />
+                  </svg>
+                </div>
+                <div class="card-badges">
+                  <span class="ext-badge ext-gold">.IPK</span>
+                  <span class="rec-badge" hidden>Recommended</span>
+                </div>
+              </div>
+              <h3>LG webOS Smart TV</h3>
+              <p class="card-desc">
+                Standalone webOS package with a bundled local Node.js service &amp; Range media proxy. Zero external server required.
+              </p>
+              <ul class="card-meta">
+                <li><span>File</span><code id="meta-ipk-name">Screenplay-webOS-TV.ipk</code></li>
+                <li><span>Version</span><span id="meta-ipk-ver">v1.2.0</span></li>
+                <li><span>Size</span><span id="meta-ipk-size">—</span></li>
+                <li><span>Requires</span><span>LG webOS 4.0–25 (Dev Mode)</span></li>
+              </ul>
+              <a
+                id="btn-dl-ipk"
+                class="btn btn-primary btn-block"
+                href="./downloads/Screenplay-webOS-TV.ipk"
+                download="Screenplay-webOS-TV.ipk"
+              >
+                Download LG webOS IPK
+              </a>
+              <a
+                class="card-sublink"
+                href="./downloads/Screenplay-webOS-TV.ipk"
+                download="Screenplay-webOS-TV.ipk"
+              >
+                Direct mirror from GitHub Pages
+              </a>
+            </article>
+
+            <!-- Terminal CLI & Gateway -->
+            <article class="dl-card" data-platform="cli">
+              <div class="card-top">
+                <div class="platform-icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2zm0 14H4V8h16v10zm-2-1h-6v-2h6v2zM7.5 17l-1.41-1.41L8.67 13l-2.59-2.59L7.5 9l4 4-4 4z" />
+                  </svg>
+                </div>
+                <div class="card-badges">
+                  <span class="ext-badge">CLI / PY</span>
+                  <span class="rec-badge" hidden>Recommended</span>
+                </div>
+              </div>
+              <h3>Terminal CLI &amp; Gateway</h3>
+              <p class="card-desc">
+                Interactive terminal streamer (<code>mpv</code>/<code>vlc</code>), resumable batch downloads, and FastAPI gateway daemon.
+              </p>
+              <div class="cmd-box">
+                <code id="cli-install-cmd">curl -fsSL https://raw.githubusercontent.com/Hackedghost64/movie-app/master/install.sh | bash</code>
+                <button type="button" class="copy-btn" data-copy-target="cli-install-cmd">Copy</button>
+              </div>
+              <ul class="card-meta">
+                <li><span>Quick run</span><code>screenplay</code> / <code>screenplay -c</code></li>
+                <li><span>Requires</span><span>Linux, macOS, or Termux</span></li>
+              </ul>
+              <a
+                class="btn btn-secondary btn-block"
+                href="https://raw.githubusercontent.com/Hackedghost64/movie-app/master/install.sh"
+                target="_blank"
+                rel="noopener"
+              >
+                View install.sh
+              </a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Tabbed Installation Guides -->
+      <section id="install" class="section section-alt">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2>Installation Guides</h2>
+              <p>Step-by-step instructions for every supported device.</p>
+            </div>
+          </div>
+
+          <div class="tabs" role="tablist" aria-label="Installation guide tabs">
+            <button type="button" class="tab-btn is-active" role="tab" aria-selected="true" data-guide="webos">LG webOS TV (.ipk)</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-guide="android-tv">Android TV (.apk)</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-guide="android-mobile">Android Mobile (.apk)</button>
+            <button type="button" class="tab-btn" role="tab" aria-selected="false" data-guide="cli">CLI &amp; Gateway</button>
+          </div>
+
+          <div class="guide-panel is-active" id="guide-webos" role="tabpanel">
+            <ol class="steps-list">
+              <li>
+                <strong>Enable Developer Mode on your LG TV:</strong> Open the LG Content Store, install
+                <em>Developer Mode</em>, sign in with a free LG developer account, toggle <em>Dev Mode Status</em> ON
+                (TV reboots), then enable <em>Key Server</em>.
+              </li>
+              <li>
+                <strong>Option A — webOS Dev Manager (easiest GUI):</strong> Install
+                <a href="https://github.com/webosbrew/dev-manager-desktop/releases" target="_blank" rel="noopener">webOS Dev Manager</a>
+                on your computer, pair using your TV's IP and passphrase, and drag-and-drop
+                <code>Screenplay-webOS-TV.ipk</code> to install.
+              </li>
+              <li>
+                <strong>Option B — LG webOS CLI (<code>ares-install</code>):</strong>
+                <div class="cmd-box">
+                  <code id="cmd-ares">ares-install -d tv Screenplay-webOS-TV.ipk && ares-launch -d tv com.kinobox.screenplay</code>
+                  <button type="button" class="copy-btn" data-copy-target="cmd-ares">Copy</button>
+                </div>
+              </li>
+              <li>
+                <strong>Zero external server:</strong> On launch, Screenplay starts its bundled local Node.js service
+                (<code>com.kinobox.screenplay.service</code>) inside the TV to handle signing, encrypted stream resolution,
+                and Range-aware video playback directly on <code>127.0.0.1</code>.
+              </li>
+            </ol>
+          </div>
+
+          <div class="guide-panel" id="guide-android-tv" role="tabpanel" hidden>
+            <ol class="steps-list">
+              <li>
+                <strong>Download <code>Screenplay-TV-Release.apk</code></strong> using the card above.
+              </li>
+              <li>
+                <strong>Install via ADB (recommended):</strong> Enable USB / Wireless Debugging in TV Developer Options and run:
+                <div class="cmd-box">
+                  <code id="cmd-adb">adb install -r Screenplay-TV-Release.apk</code>
+                  <button type="button" class="copy-btn" data-copy-target="cmd-adb">Copy</button>
+                </div>
+              </li>
+              <li>
+                <strong>Or sideload directly on TV:</strong> Open the APK with <em>Downloader</em>, <em>Send Files to TV</em>,
+                or a file manager and allow "Install unknown apps" when prompted.
+              </li>
+            </ol>
+          </div>
+
+          <div class="guide-panel" id="guide-android-mobile" role="tabpanel" hidden>
+            <ol class="steps-list">
+              <li>
+                <strong>Tap "Download Mobile APK"</strong> above to download <code>Screenplay-Mobile-Release.apk</code>.
+              </li>
+              <li>
+                <strong>Open the downloaded APK</strong> from your notifications or Files app.
+              </li>
+              <li>
+                <strong>Allow installation from your browser/file manager</strong> if Android prompts you, then tap <em>Install</em>.
+              </li>
+            </ol>
+          </div>
+
+          <div class="guide-panel" id="guide-cli" role="tabpanel" hidden>
+            <ol class="steps-list">
+              <li>
+                <strong>Install globally:</strong>
+                <div class="cmd-box">
+                  <code id="cmd-cli-1">curl -fsSL https://raw.githubusercontent.com/Hackedghost64/movie-app/master/install.sh | bash</code>
+                  <button type="button" class="copy-btn" data-copy-target="cmd-cli-1">Copy</button>
+                </div>
+              </li>
+              <li>
+                <strong>Common commands:</strong>
+                <div class="cmd-box">
+                  <code id="cmd-cli-2">screenplay "inception"    # search &amp; stream
+screenplay -c             # resume last watched title
+screenplay -o "dark" -s 1 # resumable batch download
+screenplay --server       # start local gateway daemon</code>
+                  <button type="button" class="copy-btn" data-copy-target="cmd-cli-2">Copy</button>
+                </div>
+              </li>
+            </ol>
+          </div>
+        </div>
+      </section>
+
+      <!-- Full Release Archive -->
+      <section id="releases" class="section">
+        <div class="container">
+          <div class="section-head">
+            <div>
+              <h2>All Releases</h2>
+              <p>Complete version archive synced live from GitHub Releases.</p>
+            </div>
+            <a
+              href="https://github.com/Hackedghost64/movie-app/releases"
+              target="_blank"
+              rel="noopener"
+              class="btn btn-secondary btn-sm"
+            >
+              Open on GitHub
+            </a>
+          </div>
+
+          <div id="releases-list" class="releases-list">
+            <div class="release-loading">
+              <div class="spinner"></div>
+              <span>Loading release history…</span>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p>Screenplay — Open-source release hub hosted on GitHub Pages.</p>
+        <div class="footer-links">
+          <a href="https://github.com/Hackedghost64/movie-app" target="_blank" rel="noopener">Repository</a>
+          <a href="https://github.com/Hackedghost64/movie-app/releases" target="_blank" rel="noopener">Releases</a>
+          <a href="https://github.com/Hackedghost64/movie-app/actions" target="_blank" rel="noopener">CI Builds</a>
+        </div>
+      </div>
+    </footer>
+
     <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
-
-    <script type="module" src="./js/app.js"></script>
+    <script src="./app.js" defer></script>
   </body>
 </html>

@@ -1,0 +1,14 @@
+{
+  "id": "com.kinobox.screenplay.service",
+  "description": "Screenplay local gateway and media proxy",
+  "services": [
+    {
+      "name": "com.kinobox.screenplay.service",
+      "description": "Screenplay local gateway and media proxy",
+      "commands": [
+        { "name": "start", "public": true },
+        { "name": "status", "public": true }
+      ]
+    }
+  ]
+}

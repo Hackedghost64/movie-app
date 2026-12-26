@@ -1,7 +1,7 @@
 {
-  "name": "Screenplay Web",
+  "name": "Screenplay Releases",
   "short_name": "Screenplay",
-  "description": "Cinema streaming web interface for Screenplay & screenplay-gateway.",
+  "description": "Official downloads for Screenplay Android Mobile, Android TV, LG webOS TV, and Terminal CLI.",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#111113",

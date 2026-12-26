@@ -1,0 +1,17 @@
+{
+  "id": "com.kinobox.screenplay",
+  "version": "1.2.0",
+  "vendor": "Screenplay",
+  "type": "web",
+  "main": "index.html",
+  "title": "Screenplay",
+  "appDescription": "Screenplay Cinema TV Edition for LG webOS",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "splashBackground": "splash.png",
+  "bgColor": "#111113",
+  "iconColor": "#111113",
+  "resolution": "1920x1080",
+  "disableBackHistoryAPI": true,
+  "handlesRelaunch": true
+}

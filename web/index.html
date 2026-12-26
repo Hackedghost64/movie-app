@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#111113" />
+    <title>Screenplay — Cinema Web Edition</title>
+    <meta
+      name="description"
+      content="Browse, search, and stream movies & TV series through your Screenplay gateway from any browser or TV."
+    />
+    <link rel="icon" type="image/png" href="./assets/logo.png" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="stylesheet" href="./styles.css" />
+    <script src="./config.js"></script>
+  </head>
+  <body>
+    <!-- Cold-launch Screenplay Play-Prism Splash -->
+    <div id="splash" class="splash" aria-hidden="true">
+      <div class="splash-streak"></div>
+      <div class="splash-inner">
+        <svg class="prism-mark" viewBox="0 0 100 100" width="88" height="88" aria-hidden="true">
+          <path class="prism-left" d="M22 14 L44 26 L44 74 L22 86 Z" fill="#E50914" />
+          <path class="prism-edge" d="M39 23 L44 26 L44 74 L39 77 Z" fill="#FF3B30" />
+          <path class="prism-upper" d="M50 29 L84 50 L50 50 Z" fill="#F3EFE6" />
+          <path class="prism-lower" d="M50 50 L84 50 L50 71 Z" fill="#E8B84B" />
+        </svg>
+        <div class="splash-wordmark">SCREENPLAY</div>
+      </div>
+    </div>
+
+    <div class="app-shell">
+      <!-- Collapsible Left Navigation Rail (desktop & TV 10-foot style; bottom bar on mobile) -->
+      <nav class="nav-rail" aria-label="Primary navigation">
+        <a href="#home" class="rail-brand" data-tab="home" aria-label="Screenplay Home">
+          <svg viewBox="0 0 100 100" width="32" height="32" aria-hidden="true">
+            <path d="M22 14 L44 26 L44 74 L22 86 Z" fill="#E50914" />
+            <path d="M39 23 L44 26 L44 74 L39 77 Z" fill="#FF3B30" />
+            <path d="M50 29 L84 50 L50 50 Z" fill="#F3EFE6" />
+            <path d="M50 50 L84 50 L50 71 Z" fill="#E8B84B" />
+          </svg>
+          <span class="rail-brand-text">
+            <strong>SCREENPLAY</strong>
+            <small>WEB EDITION</small>
+          </span>
+        </a>
+
+        <div class="rail-items">
+          <button type="button" class="rail-btn" data-tab="search" aria-label="Search">
+            <span class="rail-pip" aria-hidden="true"></span>
+            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <path
+                d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 5 1.49-1.49-5-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"
+              />
+            </svg>
+            <span class="rail-label">Search</span>
+          </button>
+
+          <button type="button" class="rail-btn is-active" data-tab="home" aria-label="Home">
+            <span class="rail-pip" aria-hidden="true"></span>
+            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <path d="M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z" />
+            </svg>
+            <span class="rail-label">Home</span>
+          </button>
+
+          <button type="button" class="rail-btn" data-tab="movies" aria-label="Movies">
+            <span class="rail-pip" aria-hidden="true"></span>
+            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <path
+                d="M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z"
+              />
+            </svg>
+            <span class="rail-label">Movies</span>
+          </button>
+
+          <button type="button" class="rail-btn" data-tab="series" aria-label="TV Shows">
+            <span class="rail-pip" aria-hidden="true"></span>
+            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <path
+                d="M21 3H3c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h5v2h8v-2h5c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 14H3V5h18v12z"
+              />
+            </svg>
+            <span class="rail-label">TV Shows</span>
+          </button>
+
+          <button type="button" class="rail-btn" data-tab="library" aria-label="My List and Vault">
+            <span class="rail-pip" aria-hidden="true"></span>
+            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <path d="M17 3H7c-1.1 0-2 .9-2 2v16l7-3 7 3V5c0-1.1-.9-2-2-2z" />
+            </svg>
+            <span class="rail-label">My List &amp; Vault</span>
+          </button>
+        </div>
+
+        <div class="rail-footer">
+          <button
+            type="button"
+            class="rail-btn"
+            id="btn-open-settings"
+            aria-label="Gateway Settings"
+          >
+            <span class="status-dot" id="rail-status-dot" aria-hidden="true"></span>
+            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <path
+                d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.61l-1.92-3.32a.5.5 0 0 0-.59-.22l-2.39.96a7.02 7.02 0 0 0-1.62-.94l-.36-2.54a.49.49 0 0 0-.49-.41h-3.84a.49.49 0 0 0-.49.41l-.36 2.54c-.59.24-1.13.56-1.62.94l-2.39-.96a.5.5 0 0 0-.59.22L2.74 8.87a.5.5 0 0 0 .12.61l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.49.41h3.84c.24 0 .44-.17.49-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.5.5 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z"
+              />
+            </svg>
+            <span class="rail-label">Gateway</span>
+          </button>
+        </div>
+      </nav>
+
+      <!-- Main Viewport -->
+      <main id="main-content" class="main-content" tabindex="-1">
+        <!-- View: Home / Movies / TV Shows -->
+        <section id="view-feed" class="view is-active" aria-live="polite"></section>
+
+        <!-- View: Search -->
+        <section id="view-search" class="view" hidden></section>
+
+        <!-- View: My List & Vault -->
+        <section id="view-library" class="view" hidden></section>
+
+        <!-- View: Detail -->
+        <section id="view-detail" class="view" hidden></section>
+      </main>
+    </div>
+
+    <!-- Full-Viewport Cinema Video Player -->
+    <div id="player-overlay" class="player-overlay" hidden role="dialog" aria-modal="true" aria-label="Video player">
+      <video id="video-el" class="video-el" playsinline crossorigin="anonymous"></video>
+
+      <div id="player-spinner" class="player-spinner" hidden>
+        <div class="spinner"></div>
+        <span id="player-spinner-label">Resolving encrypted stream…</span>
+      </div>
+
+      <div id="player-seek-badge" class="seek-badge" hidden>
+        <span id="seek-badge-text">+10s</span>
+      </div>
+
+      <div id="player-error" class="player-error" hidden>
+        <svg viewBox="0 0 24 24" class="err-icon" aria-hidden="true">
+          <path
+            d="M11 15h2v2h-2zm0-8h2v6h-2zm.99-5C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8z"
+          />
+        </svg>
+        <p id="player-error-msg">Unable to play stream</p>
+        <div class="btn-row">
+          <button type="button" id="player-retry-btn" class="hero-btn is-primary">Retry</button>
+          <button type="button" id="player-err-back-btn" class="hero-btn">Go Back</button>
+        </div>
+      </div>
+
+      <div id="player-hud" class="player-hud">
+        <div class="hud-top">
+          <button type="button" id="player-back-btn" class="icon-circle-btn" aria-label="Close player">
+            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z" />
+            </svg>
+          </button>
+          <div class="hud-title-block">
+            <h2 id="player-title">Screenplay</h2>
+            <p id="player-subtitle"></p>
+          </div>
+          <div class="hud-badges">
+            <span id="player-res-badge" class="tech-badge is-signal">AUTO</span>
+            <span id="player-ends-badge" class="tech-badge" hidden></span>
+          </div>
+        </div>
+
+        <div class="hud-bottom">
+          <div class="scrubber-row">
+            <span id="player-time-cur" class="time-mono">00:00</span>
+            <input
+              type="range"
+              id="player-scrubber"
+              class="scrubber"
+              min="0"
+              max="1000"
+              value="0"
+              aria-label="Seek timeline"
+            />
+            <span id="player-time-rem" class="time-mono is-muted">-00:00</span>
+          </div>
+
+          <div class="transport-row">
+            <div class="transport-left">
+              <button type="button" id="player-play-btn" class="play-circle-btn" aria-label="Play or pause">
+                <svg id="player-play-icon" viewBox="0 0 24 24" class="icon" aria-hidden="true">
+                  <path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z" />
+                </svg>
+              </button>
+              <button type="button" id="player-rew-btn" class="hud-pill">-10s</button>
+              <button type="button" id="player-fwd-btn" class="hud-pill">+10s</button>
+              <button type="button" id="player-prev-btn" class="hud-pill" hidden>Prev Ep</button>
+              <button type="button" id="player-next-btn" class="hud-pill is-accent" hidden>Next Ep</button>
+            </div>
+            <div class="transport-right">
+              <button type="button" id="player-episodes-btn" class="hud-pill" hidden>Episodes</button>
+              <button type="button" id="player-quality-btn" class="hud-pill">Quality</button>
+              <button type="button" id="player-subs-btn" class="hud-pill">Subtitles</button>
+              <button type="button" id="player-speed-btn" class="hud-pill">1x</button>
+              <button type="button" id="player-aspect-btn" class="hud-pill">Fit</button>
+              <button type="button" id="player-fs-btn" class="hud-pill" aria-label="Fullscreen">Full</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Up Next Auto-Advance Card -->
+      <div id="up-next-card" class="up-next-card" hidden>
+        <div id="up-next-label" class="up-next-label">UP NEXT IN 10S</div>
+        <div id="up-next-title" class="up-next-title"></div>
+        <div class="btn-row">
+          <button type="button" id="up-next-play-btn" class="hero-btn is-primary">Play Now</button>
+          <button type="button" id="up-next-cancel-btn" class="hero-btn">Cancel</button>
+        </div>
+      </div>
+
+      <!-- Right-Side Drawer (Episodes / Quality / Speed / Subtitles) -->
+      <aside id="player-drawer" class="player-drawer" hidden aria-label="Player options">
+        <div class="drawer-header">
+          <h3 id="drawer-title">Options</h3>
+          <button type="button" id="drawer-close-btn" class="icon-circle-btn" aria-label="Close panel">
+            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <path
+                d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+              />
+            </svg>
+          </button>
+        </div>
+        <div id="drawer-body" class="drawer-body"></div>
+      </aside>
+    </div>
+
+    <!-- Gateway Settings Dialog -->
+    <dialog id="settings-dialog" class="modal-dialog">
+      <form method="dialog" class="modal-card" id="settings-form">
+        <div class="modal-header">
+          <div>
+            <h2>Gateway Connection</h2>
+            <p class="modal-sub">
+              GitHub Pages hosts the static UI. Connect it to your <code>screenplay-gateway</code> instance for signed API calls and Range-proxied video playback.
+            </p>
+          </div>
+          <button type="button" id="settings-close-btn" class="icon-circle-btn" aria-label="Close settings">
+            <svg viewBox="0 0 24 24" class="icon" aria-hidden="true">
+              <path
+                d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"
+              />
+            </svg>
+          </button>
+        </div>
+
+        <label class="field">
+          <span>Gateway Base URL</span>
+          <input
+            type="url"
+            id="input-gateway-url"
+            placeholder="https://your-gateway.example.com or http://localhost:8399"
+            autocomplete="url"
+          />
+        </label>
+
+        <label class="field">
+          <span>API Key (optional, if enabled on gateway)</span>
+          <input type="password" id="input-api-key" placeholder="Leave blank for open/local gateways" />
+        </label>
+
+        <div class="preset-row">
+          <button type="button" class="pill-btn" data-preset="http://localhost:8399">Use localhost:8399</button>
+          <button type="button" class="pill-btn" data-preset="http://127.0.0.1:8399">Use 127.0.0.1:8399</button>
+          <button type="button" class="pill-btn" id="btn-copy-share-link">Copy share link</button>
+        </div>
+
+        <div id="settings-status" class="settings-status" hidden></div>
+
+        <details class="setup-help">
+          <summary>How to run your own gateway (30 seconds)</summary>
+          <pre><code>cd wrapper
+pip install -r requirements.txt
+uvicorn moviebox_wrapper.main:app --host 0.0.0.0 --port 8399</code></pre>
+          <p>
+            Or expose it to your LG webOS TV / phone / GitHub Pages site via Cloudflare Tunnel, Render, Railway, or Fly.io, then paste the URL above.
+          </p>
+        </details>
+
+        <div class="modal-actions">
+          <button type="button" id="btn-test-gateway" class="hero-btn">Test Connection</button>
+          <button type="submit" id="btn-save-gateway" class="hero-btn is-primary">Save &amp; Connect</button>
+        </div>
+      </form>
+    </dialog>
+
+    <!-- Toast Container -->
+    <div id="toast" class="toast" hidden role="status" aria-live="polite"></div>
+
+    <script type="module" src="./js/app.js"></script>
+  </body>
+</html>

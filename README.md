@@ -6,6 +6,7 @@ Native Kotlin & Jetpack Compose **Android** and **Android TV** streaming apps, a
 
 - `android/`: Native Kotlin & Jetpack Compose **Screenplay Mobile** Android app with Material 3 / cinema UI, offline downloads, and ExoPlayer playback.
 - `android-tv/`: Native Kotlin & Jetpack Compose **Screenplay TV** Android TV app with 10-foot D-pad spatial navigation, spotlight hero, swimlanes, and ExoPlayer playback.
+- `web/`: Static **Screenplay Web** app (HTML/CSS/ES modules, PWA-ready) deployed via GitHub Actions to GitHub Pages, connecting to any `screenplay-gateway` instance.
 - `cli.py`: Interactive `screenplay` terminal CLI for search, streaming (`mpv`/`vlc`), watch history, and resumable batch downloads.
 - `wrapper/`: Python FastAPI streaming gateway & proxy server (`screenplay-gateway`) with automatic self-healing protocol extraction.
 - `moviebox_client.py`: Standalone Python client for signing requests and resolving streams via encrypted H5 `play/v2`.

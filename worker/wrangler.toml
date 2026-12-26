@@ -1,0 +1,6 @@
+name = "screenplay-gateway"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[vars]
+ALLOW_ORIGIN = "*"

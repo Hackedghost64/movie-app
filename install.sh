@@ -18,12 +18,33 @@ if [[ -n "$PREFIX" && -d "$PREFIX" ]] || [[ -d "/data/data/com.termux" ]]; then
   USER_FLAG=""
 fi
 
-if [[ -f "$DIR/wrapper/pyproject.toml" ]]; then
+if [[ -f "$DIR/cli.py" && -f "$DIR/wrapper/pyproject.toml" ]]; then
   echo "Installing Screenplay gateway & CLI from local checkout ($DIR)..."
-  $PIP_CMD install $USER_FLAG --no-build-isolation --no-deps --force-reinstall "$DIR/wrapper"
 else
-  echo "Installing Screenplay gateway from GitHub ($REPO_URL)..."
-  $PIP_CMD install $USER_FLAG "git+${REPO_URL}#subdirectory=wrapper"
+  if ! command -v git >/dev/null 2>&1; then
+    echo "Error: git is required for remote installation."
+    exit 1
+  fi
+  INSTALL_DIR="${SCREENPLAY_HOME:-$HOME/.screenplay/repo}"
+  mkdir -p "$(dirname "$INSTALL_DIR")"
+  if [[ -d "$INSTALL_DIR/.git" ]]; then
+    echo "Updating Screenplay repo in $INSTALL_DIR..."
+    git -C "$INSTALL_DIR" pull --ff-only
+  else
+    echo "Cloning Screenplay from GitHub ($REPO_URL) into $INSTALL_DIR..."
+    git clone --depth 1 "$REPO_URL" "$INSTALL_DIR"
+  fi
+  DIR="$INSTALL_DIR"
+fi
+
+if ! $PIP_CMD install $USER_FLAG --force-reinstall "$DIR/wrapper"; then
+  echo "Retrying gateway install without build isolation..."
+  $PIP_CMD install $USER_FLAG --no-build-isolation --no-deps --force-reinstall "$DIR/wrapper"
+fi
+
+if ! python3 -c "import requests" >/dev/null 2>&1; then
+  echo "Installing requests dependency for screenplay CLI..."
+  $PIP_CMD install $USER_FLAG requests
 fi
 
 BIN_DIR="$HOME/.local/bin"
@@ -31,11 +52,9 @@ if [[ -n "$PREFIX" && -d "$PREFIX/bin" ]]; then
   BIN_DIR="$PREFIX/bin"
 fi
 mkdir -p "$BIN_DIR"
-if [[ -f "$DIR/cli.py" ]]; then
-  chmod +x "$DIR/cli.py"
-  ln -sf "$DIR/cli.py" "$BIN_DIR/screenplay"
-  ln -sf "$DIR/cli.py" "$BIN_DIR/screenplay-cli"
-fi
+chmod +x "$DIR/cli.py"
+ln -sf "$DIR/cli.py" "$BIN_DIR/screenplay"
+ln -sf "$DIR/cli.py" "$BIN_DIR/screenplay-cli"
 
 echo ""
 echo "✓ Screenplay installed globally!"

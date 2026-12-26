@@ -1,0 +1,16 @@
+{
+  "name": "Screenplay Web",
+  "short_name": "Screenplay",
+  "description": "Cinema streaming web interface for Screenplay & screenplay-gateway.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#111113",
+  "theme_color": "#111113",
+  "icons": [
+    {
+      "src": "./assets/logo.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}

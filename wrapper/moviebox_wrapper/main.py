@@ -7,6 +7,7 @@ from contextlib import asynccontextmanager
 from typing import Any, Dict, Optional
 
 from fastapi import Body, FastAPI, HTTPException, Query, Request
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 
 from .cache import CacheBucket
@@ -73,6 +74,15 @@ app = FastAPI(title="MovieBox Wrapper",
                           "MovieBox app traffic, with self-healing when the "
                           "app rotates its protocol secrets.",
               version="0.1.0", lifespan=lifespan)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
+    allow_headers=["*"],
+    expose_headers=["Content-Range", "Accept-Ranges", "Content-Length", "X-Wrapper-State"],
+)
 
 
 @app.middleware("http")
